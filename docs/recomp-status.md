@@ -53,6 +53,13 @@ Dev PC, clang-cl 23.1.5, RelWithDebInfo, 2026-12-23.
 | :--- | ---: | :--- |
 | Full (`build/main`) | 0 | 18 of 18 passed |
 | Windows host-only (`build/host`) | 0 | 16 of 16 passed |
-| Linux host-only | not run | not run |
+| Linux host-only (cloud) | 0 | 15 of 16 passed, 1 skipped (`xex_unpack_nfsmw`, needs the game data) |
+
+Linux host-only: commit `3068985`, Ubuntu 24.04.5, clang 18.1.3, CMake 3.28.3, Ninja 1.11.1, no source changes. All
+submodules and 25 of 25 SDKs in place (5 Windows-only ones skipped). The Vulkan backend is built; FSR, XeSS and
+Streamline are left out (Windows binaries only), and so is NRD (needs CMake 3.30). Compiled and unit-tested only: no
+game code, GPU or window. With `-Wall -Wextra` the first-party code gives 159 warnings: 155
+`-Wmissing-field-initializers` in `runtime/gpu/vulkan/vulkan_device.cpp` and 4 unused names in
+`runtime/kernel/imports.cpp`.
 
 The full build adds the two boot tests of docs/phase1-boot.md. Render tests come in Phase 2.

@@ -6,7 +6,6 @@
   happened". Probably car collisions (being confirmed with them): check the collision sounds and their timing.
 * **Warning lamp drawn as a square:** the lamp on a barrel in the opening cutscene (about 97 to 99 s on the scripted
   route) shows its whole square texture, without the round cut-out. Next: trace a frame that shows it.
-* **Linux host-only build:** not run yet. It runs in a cloud container, which needs the repository on GitHub.
 * **Launcher:** not copied from TheRoyaltyBox yet; it comes with its new manifest and theme in Phase 7.
 * **Imports:** 114 of the 366 imports are logged stubs (88 xam, 26 xboxkrnl); audit as they are hit.
 * **`xex_unpack.py`:** output for this title has not been compared with XexTool's.
