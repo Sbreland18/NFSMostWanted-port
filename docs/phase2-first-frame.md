@@ -32,7 +32,7 @@ conversion) is applied when the frame is presented, on D3D12 and in the Vulkan c
 **Controls, checked in the first race** with scripted input on a virtual pad and through the keyboard bindings, from
 frames 0.25 to 1 s apart: accelerate, brake, steering both ways, handbrake, nitrous, Speedbreaker, camera, rear
 view (LB / Q and Y / C both look back), pause and resume, and gears on the right stick / R and F (they shift in
-automatic too). Not checked: a physical gamepad, reset car (Back), the D-pad actions, and the menu-only buttons.
+automatic too). Camera and rear view were only seen working from the keyboard run. Not checked: a physical gamepad, reset car (Back), the D-pad actions, and the menu-only buttons.
 
 **Mouse shifted gears, fixed:** mouse movement drove the right stick, so a nudge in any direction changed gear.
 `MouseShift` (bindings.ini, off by default, with a PC Settings row) now decides that; an older file's
@@ -41,10 +41,21 @@ automatic too). Not checked: a physical gamepad, reset car (Back), the D-pad act
 **Sound:** `--check-audio 100:20` over the race: RMS -20.4 dBFS, every frame heard, all six channels carry signal;
 the centre channel reaches full scale in 0.02 % of samples. This shows sound is produced, not that it sounds right.
 
+**Black sky and dark cutscene, fixed** (found by comparing `--trace-draws` of a cutscene frame and a race frame):
+
+* The cutscene's final pass (PS `ED7D7EEA75715D08`) blends in a blurred 640x360 copy of the scene by depth. The draw
+  that makes the copy (VS `22E7351748CB2D37`) was rejected: it fetches nine texture coordinates from a 24-byte
+  vertex and uses the first. Elements hanging over the end of the buffer now read as zeros.
+* The shadow map is a 1600x1600 surface, and was drawn into the shared 1280x720 target, so the rest of it was lost
+  and what it lights was in shadow. A surface that does not fit now gets a target of its own (`SelectSurface`).
+
+Captured before and after on D3D12, RTX 5090, 92 to 105 s: sky, sunlight, smoke and cast shadows are now there. Not
+compared with a console.
+
 **Not verified yet**
 
-* Correctness: nothing was compared with an Xbox 360 or Xenia. The intro's city scenes look dark, with a black sky;
-  the race has its sky.
+* Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
+  cutscene; it may be a warning light drawn wrongly.
 * A capture 22 s after the window opened, during the intro movies, is plain white.
 * Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
   0xC0000100".

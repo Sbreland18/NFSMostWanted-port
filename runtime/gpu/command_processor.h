@@ -358,6 +358,14 @@ private:
     std::unique_ptr<Rhi::Texture> m_rt;                                   // logical eDRAM colour target
     std::unique_ptr<Rhi::Texture> m_depth;                                // logical eDRAM depth-stencil target
     bool EnsureTargets();
+    // A surface that does not fit the logical target (EnsureTargets: this title's 1600x1600 shadow
+    // map) is drawn into a target of its own. While one is selected (m_own_surface) m_rt, m_depth
+    // and m_stencil_copy are its textures and m_other_* the logical target's; otherwise the reverse.
+    bool SelectSurface();
+    uint32_t TargetWidth() const;
+    uint32_t TargetHeight() const;
+    bool m_own_surface = false;
+    std::unique_ptr<Rhi::Texture> m_other_rt, m_other_depth, m_other_stencil_copy;
     // eDRAM surface views (command_processor_draw.cpp, SurfaceViewScale): the MSAA mode of the
     // logical target's pixels, by surface row width in samples (pitch x horizontal samples),
     // taken from the last depth-tested triangle draw of that width.

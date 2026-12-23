@@ -832,7 +832,13 @@ bool CommandProcessor::CpuGeometry(uint32_t opcode, const uint32_t* data, uint32
     const uint32_t max_index = *std::max_element(indices.begin(), indices.end());
     for (const auto& e : desc.elements)
     {
-        const Stream& s = streams[e.slot];
+        Stream& s = streams[e.slot];
+        // The last vertex starts inside the buffer and an element hangs over its end: read as zeros.
+        // This title draws its depth-of-field blur with a vertex shader that fetches nine texture
+        // coordinates from a buffer that holds one, and uses the first.
+        const uint64_t need = uint64_t(max_index) * s.stride + e.offset + Rhi::FormatBytes(e.format);
+        if (need > s.data.size() && uint64_t(max_index) * s.stride < s.data.size() && need - s.data.size() <= 256)
+            s.data.resize(size_t(need));
         if (uint64_t(max_index) * s.stride + e.offset + Rhi::FormatBytes(e.format) > s.data.size())
         {
             LogOnce("Draw reads past vertex buffer %u (index %u, stride %u, %zu bytes)", s.fetch_constant, max_index, s.stride,
@@ -996,7 +1002,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
             LOG_GPU(INFO, "  draw %u not rendered (line %d)", m_draw_in_frame, __LINE__);
         return;
     }
-    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != RenderWidth() && !m_pitch_logged[pitch])
+    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != RenderWidth() && !m_own_surface && !m_pitch_logged[pitch])
     {
         m_pitch_logged[pitch] = true; // most draws of a frame can come here: no formatting for each
         LogOnce("Render target pitch %u drawn into the %ux%u logical target", pitch, RenderWidth(), RenderHeight());
@@ -1223,7 +1229,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         offset[a] = (vte & (2u << (2 * a))) != 0 ? RegFloat(PA_CL_VPORT_XSCALE + 2 * a + 1) : 0.0f;
     }
     const float half = (R(PA_SU_VTX_CNTL) & 1) == 0 ? 0.5f : 0.0f;
-    const float W = float(RenderWidth()), H = float(RenderHeight());
+    const float W = float(TargetWidth()), H = float(TargetHeight());
     // At a lower render resolution (upscaler modes) the logical target's picture is drawn into
     // its top-left RW x RH pixels: the same clip space, a smaller viewport and scissor.
     const float RW = scaled ? float(m_render_size[0]) : W, RH = scaled ? float(m_render_size[1]) : H;
@@ -1276,8 +1282,8 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     // Scissor (logical coordinates; the window offset is not applied, see the file comment).
     // (A view-mapped clear's scissor is in its own surface's pixels: scaled like its viewport.)
     const uint32_t tl = R(PA_SC_WINDOW_SCISSOR_TL), br = R(PA_SC_WINDOW_SCISSOR_BR);
-    auto sx = [&](uint32_t v) { return std::min(uint32_t(float(v & 0x3FFF) * view_kx), RenderWidth()); };
-    auto sy = [&](uint32_t v) { return std::min(uint32_t(float(v & 0x3FFF) * view_ky), RenderHeight()); };
+    auto sx = [&](uint32_t v) { return std::min(uint32_t(float(v & 0x3FFF) * view_kx), TargetWidth()); };
+    auto sy = [&](uint32_t v) { return std::min(uint32_t(float(v & 0x3FFF) * view_ky), TargetHeight()); };
     const int32_t left = int32_t(sx(tl)), top = int32_t(sy(tl >> 16));
     const int32_t right = int32_t(sx(br)), bottom = int32_t(sy(br >> 16));
     if (right <= left || bottom <= top)
@@ -1351,7 +1357,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     // tiles with the scene's perspective (c3 (0.58, -0.19, 0.79, 1946)): not that.
     // The band's shadow volumes end with a screen-space quad too, stencil-tested (zctl 1C700573),
     // before the King and the other objects are drawn: not the HUD.
-    if (!m_scene_resolved && !m_tile_overlay && m_tile_scene_drawn && m_scene_draws_in_tile >= 16 && prim != 0x08 && !reads_resolved &&
+    if (!m_own_surface && !m_scene_resolved && !m_tile_overlay && m_tile_scene_drawn && m_scene_draws_in_tile >= 16 && prim != 0x08 && !reads_resolved &&
         (depth_control & 1) == 0 &&
         (!vs.translation.texture_fetches.empty() || !ps.translation.texture_fetches.empty()))
     {
@@ -1385,7 +1391,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         m_scene_depth_scale = (vte & (1u << 4)) != 0 ? RegFloat(PA_CL_VPORT_XSCALE + 4) : 1.0f;
         m_scene_depth_offset = (vte & (2u << 4)) != 0 ? RegFloat(PA_CL_VPORT_XSCALE + 5) : 0.0f;
     }
-    if (!m_title_depth_resolved && !m_scene_resolved && !m_tile_overlay && m_depth != nullptr)
+    if (!m_own_surface && !m_title_depth_resolved && !m_scene_resolved && !m_tile_overlay && m_depth != nullptr)
     {
         if (prim == 0x08 && desc.depth_write && desc.depth_func == Rhi::CompareFunc::Always)
         {
@@ -2308,8 +2314,8 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     if (surface_pitch != 0)
         lx0 = std::max(lx0, -wx), lx1 = std::min(lx1, surface_pitch - wx);
     ly0 = std::max(ly0, -wy);
-    lx0 = std::clamp(lx0, 0, int32_t(RenderWidth())), lx1 = std::clamp(lx1, 0, int32_t(RenderWidth()));
-    ly0 = std::clamp(ly0, 0, int32_t(RenderHeight())), ly1 = std::clamp(ly1, 0, int32_t(RenderHeight()));
+    lx0 = std::clamp(lx0, 0, int32_t(TargetWidth())), lx1 = std::clamp(lx1, 0, int32_t(TargetWidth()));
+    ly0 = std::clamp(ly0, 0, int32_t(TargetHeight())), ly1 = std::clamp(ly1, 0, int32_t(TargetHeight()));
     if (lx1 <= lx0 || ly1 <= ly0)
         return; // VERIFIED_NOOP: an empty resolve rectangle copies nothing.
     const Rhi::Rect rect{lx0, ly0, lx1, ly1};
@@ -3735,8 +3741,10 @@ void CommandProcessor::ClearAfterResolve(uint32_t copy_control, const Rhi::Rect&
         const float rgba[4] = {float(v & 0xFF) / 255.0f, float((v >> 8) & 0xFF) / 255.0f, float((v >> 16) & 0xFF) / 255.0f,
                                float(v >> 24) / 255.0f};
         m_device->ClearTexture(*m_rt, rgba, &rect);
+        if (m_own_surface) // the same eDRAM as the surfaces drawn next, which rely on this clear
+            m_device->ClearTexture(*m_other_rt, rgba);
     }
-    if ((copy_control & 0x300) != 0 && m_object_motion_rt != nullptr)
+    if ((copy_control & 0x300) != 0 && m_object_motion_rt != nullptr && !m_own_surface)
     {
         const float none[4] = {0, 0, 0, 0};
         m_device->ClearTexture(*m_object_motion_rt, none, &rect);
@@ -3754,13 +3762,15 @@ void CommandProcessor::ClearAfterResolve(uint32_t copy_control, const Rhi::Rect&
         else
             depth = float(d24) / 16777215.0f;
         m_device->ClearDepth(*m_depth, std::min(depth, 1.0f), uint8_t(v & 0xFF), &rect);
+        if (m_own_surface)
+            m_device->ClearDepth(*m_other_depth, std::min(depth, 1.0f), uint8_t(v & 0xFF));
     }
 }
 
 bool CommandProcessor::EnsureTargets()
 {
     if (m_rt != nullptr)
-        return true;
+        return SelectSurface();
     Rhi::TextureDesc td;
     td.width = RenderWidth();
     td.height = RenderHeight();
@@ -3798,6 +3808,62 @@ bool CommandProcessor::EnsureTargets()
             m_device->ClearTexture(*m_object_motion_rt, none);
         }
     }
+    m_device->ClearDepth(*m_depth, 1.0f, 0);
+    return SelectSurface();
+}
+
+uint32_t CommandProcessor::TargetWidth() const { return m_own_surface ? m_rt->Width() : RenderWidth(); }
+uint32_t CommandProcessor::TargetHeight() const { return m_own_surface ? m_rt->Height() : RenderHeight(); }
+
+// Selects the target for RB_SURFACE_INFO's pitch. A surface that is not the screen's width and is
+// wider than the logical target, or could be taller (no register holds a surface's height; a
+// square one is allowed for), gets its own. This title draws its shadow map on a 1600x1600
+// surface: in the 1280x720 logical target the map kept only that corner, and everything lit
+// through the rest of it was in shadow.
+bool CommandProcessor::SelectSurface()
+{
+    const uint32_t pitch = R(Reg::RB_SURFACE_INFO) & 0x3FFF;
+    const bool own = pitch != RenderWidth() && pitch > std::min(RenderWidth(), RenderHeight());
+    if (own == m_own_surface && (!own || m_rt->Width() >= pitch))
+        return true;
+    if (own != m_own_surface)
+    {
+        std::swap(m_rt, m_other_rt);
+        std::swap(m_depth, m_other_depth);
+        std::swap(m_stencil_copy, m_other_stencil_copy);
+        m_own_surface = own;
+    }
+    if (!own || (m_rt != nullptr && m_rt->Width() >= pitch))
+        return true;
+    Rhi::TextureDesc td;
+    td.width = td.height = pitch;
+    td.format = Rhi::Format::R8G8B8A8_UNORM;
+    td.render_target = true;
+    td.name = "eDRAM colour (own surface)";
+    auto rt = m_device->CreateTexture(td);
+    td.format = Rhi::Format::D32_FLOAT_S8;
+    td.render_target = false;
+    td.depth_stencil = true;
+    td.name = "eDRAM depth (own surface)";
+    auto depth = m_device->CreateTexture(td);
+    if (rt == nullptr || depth == nullptr)
+    {
+        LogOnce("A %ux%u surface could not be created: drawn into the logical target", pitch, pitch);
+        if (m_rt == nullptr)
+        {
+            std::swap(m_rt, m_other_rt);
+            std::swap(m_depth, m_other_depth);
+            std::swap(m_stencil_copy, m_other_stencil_copy);
+            m_own_surface = false;
+        }
+        return true;
+    }
+    m_rt = std::move(rt);
+    m_depth = std::move(depth);
+    LOG_GPU(INFO, "Surface of pitch %u: drawn into a %ux%u target of its own", pitch, pitch, pitch);
+    Rhi::ScopedMarker marker(*m_device, "eDRAM own surface: first clear");
+    const float zero[4] = {0, 0, 0, 0};
+    m_device->ClearTexture(*m_rt, zero);
     m_device->ClearDepth(*m_depth, 1.0f, 0);
     return true;
 }
