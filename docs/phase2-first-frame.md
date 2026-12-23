@@ -61,6 +61,20 @@ show the same picture as D3D12 by eye, fixes included.
 **D3D12 debug layer** (`--gpu-validation`, same route, 112 s): only ID 989 (CheckFeatureSupport is superseded),
 reported at start-up; no other message.
 
+**Cutscene clock** (`patches/nfsmw/cutscene_clock.cpp`): the title drops time on slow frames in two places, while the
+cutscene's soundtrack plays on. `sub_823C6500` caps a frame at 7/60 s in a cutscene (4/60 s while driving), and
+`sub_823A20C0` runs at most 6 steps of 1/60 s a frame. In a cutscene the hooks raise the first limit to 30/60 s and run the
+steps left over; driving is unchanged. Checked on the career opening (RTX 5090, D3D12):
+
+* Before: the last crash was heard about 1.2 to 1.9 s before its picture, more when the frame rate was lower.
+* After: 0.07 s dropped in 47.8 s, 62 steps caught up, normal limits back when the race starts.
+* The crash is still heard roughly 0.8 s before the explosion is seen. The soundtrack is 48 kHz by its header, and the
+  scene's slow motion follows a curve in its own data, so this may be how the scene was made. It was not compared with a
+  console.
+
+**Sound output:** new log lines every 10 s count output gaps and late decoding. A race with several wall hits and the
+cutscene had no gaps; the first wall hit was heard within about 0.05 s of its picture.
+
 **Not verified yet**
 
 * Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
