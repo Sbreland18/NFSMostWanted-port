@@ -30,8 +30,8 @@ Dev PC, clang-cl 23.1.5, RelWithDebInfo, 2026-12-23.
 
 | Build | Warnings | ctest |
 | :--- | ---: | :--- |
-| Full (`build/main`) | 0 | 16 of 16 passed |
+| Full (`build/main`) | 0 | 18 of 18 passed |
 | Windows host-only (`build/host`) | 0 | 16 of 16 passed |
 | Linux host-only | not run | not run |
 
-The tests cover the shared runtime and the unpacker; the game's own boot and render tests come in Phases 1 and 2.
+The full build adds the two boot tests of docs/phase1-boot.md. Render tests come in Phase 2.

@@ -917,9 +917,30 @@ file(MAKE_DIRECTORY "${NFSMW_TEST_MODS_DIR}" "${NFSMW_TEST_CONFIG_DIR}")
 # The render checks look at a fixed swap number and press buttons at fixed seconds, so they run
 # at the titles' own Xbox 360 pacing (UnlockFrameRate off; patches/<game>/frame_rate.cpp).
 file(WRITE "${NFSMW_TEST_CONFIG_DIR}/graphics.ini" "UnlockFrameRate = off\n")
-# The boot tests (boot_reaches_main_loop, boot_reaches_front_end) are added in Phase 1 and the
-# render checks (title_screen_renders, level_renders, level_renders_vulkan) in Phase 2, with values
-# measured on this title's own runs.
+# The front end: after the intro movies the title loads the showcase car's model (docs/phase1-boot.md).
+set(NFSMW_FRONT_END "BMWM3GTRE46")
+if(NFSMW_GAME_CODE)
+    # The title reaches its main loop and presents 300 frames, then its first front-end file. Each
+    # test has its own save folder, so the two can run at the same time.
+    foreach(milestone main_loop front_end)
+        if(milestone STREQUAL "main_loop")
+            set(stop --timeout 40 --exit-after-swaps 300)
+        else()
+            # Start is pressed until the 60-second attract movie (from about 20 s) is skipped.
+            set(stop --timeout 60 --exit-on-open "${NFSMW_FRONT_END}" --press Start@24 --press Start@28 --press Start@32)
+        endif()
+        add_test(NAME ${NFSMW_GAME}_boot_reaches_${milestone}
+            COMMAND ${NFSMW_GAME_NAME}Headless "${NFSMW_XEX}" --game-dir "${NFSMW_GAME_DIR}"
+                    --save-dir "${NFSMW_TEST_SAVE_DIR}_${milestone}" --mods-dir "${NFSMW_TEST_MODS_DIR}"
+                    --log "${CMAKE_CURRENT_BINARY_DIR}/${NFSMW_GAME}/test_boot_${milestone}.log" ${stop})
+        set_tests_properties(${NFSMW_GAME}_boot_reaches_${milestone} PROPERTIES
+            SKIP_RETURN_CODE 77
+            TIMEOUT 150
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    endforeach()
+endif()
+# The render checks (title_screen_renders, level_renders, level_renders_vulkan) come in Phase 2,
+# with values measured on this title's own runs.
 if(NFSMW_FIRST_INSTANCE)
 
 # Dynamic-range presets (audio/dynamic_range.h): portable, no game data needed.

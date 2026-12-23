@@ -1759,5 +1759,5 @@ void Kernel::NoteSwap(uint64_t swap_count)
 void Kernel::NoteFileOpened(const std::string& guest_path)
 {
     if (!g_exit_on_open.empty() && ToLower(guest_path).find(g_exit_on_open) != std::string::npos)
-        ExitMilestone("file opened", guest_path);
+        ExitMilestone("file requested", guest_path);
 }

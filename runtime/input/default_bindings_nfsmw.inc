@@ -1,16 +1,40 @@
-// Provisional: the port's generic defaults, until the game's control list is known (CLAUDE.md §0.1). Included by bindings.cpp.
+// Default bindings.ini, from the owner's control list (Control Type 1, 2026-12-23; docs/open-items.md
+// lists the entries still to be checked in the game). Included by bindings.cpp.
 R"BKBINDINGS(# Need for Speed Most Wanted keyboard and mouse bindings (user 0). Edit and restart the game.
 # Each line: Control = input[, input...]. Inputs are SDL key names (W, Space, Left Ctrl,
 # Left Shift, Return, Escape, Up, ...) or Mouse Left / Mouse Right / Mouse Middle / Mouse X1 /
 # Mouse X2. A control left empty is unbound. A gamepad works at the same time.
 
-A = Space
-B = Backspace
-Start = Escape
-MoveForward = W
-MoveBack = S
+# Driving (the game's Control Type 1)
+RightTrigger = W
+LeftTrigger = S
 MoveLeft = A
 MoveRight = D
+# Handbrake; select in menus
+A = Space, Return
+# Nitrous; back in menus
+B = Left Shift, Backspace
+# Speedbreaker
+X = E
+# Rear view (LB or Y); stats, sell car in menus
+LB = Q
+Y = C
+# Change camera
+RB = V
+# Shift up and down (manual gears, drag races)
+LookUp = R
+LookDown = F
+# Reset car
+Back = T
+# Pause
+Start = Escape
+# Enter shop or event / Blacklist / world map / messages; menu navigation
+DpadUp = Up
+DpadDown = Down
+DpadLeft = Left
+DpadRight = Right
+# Change song
+LeftStickClick = M
 MenuBack = Escape
 
 # Mouse camera. stick: the mouse drives the right stick by its speed, full deflection at

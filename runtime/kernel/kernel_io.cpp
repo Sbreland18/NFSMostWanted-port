@@ -184,6 +184,9 @@ namespace
         if (!exists && (!writable || opens_existing_only))
         {
             LOG_KERNEL(INFO, "%s \"%s\" -> not found (lr=%08X)", api, guest_path.c_str(), lr);
+            // A title that packs its files asks for the loose file first, then reads its archive, so
+            // the request counts for --exit-on-open too.
+            Kernel::NoteFileOpened(guest_path);
             SetIoStatus(io_status, X_STATUS_OBJECT_NAME_NOT_FOUND, 0);
             return X_STATUS_OBJECT_NAME_NOT_FOUND;
         }
