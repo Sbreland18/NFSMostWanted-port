@@ -16,16 +16,36 @@ brakes and the other controls are not covered by it.
 gamma ramp once. In that run every exponent bias was 0, so a missed bias does not explain the dark picture.
 
 **Measured:** main menu 60 fps. The career opening ran at 34 to 51 fps with GPU time of 0.6 to 2.7 ms a frame, so the
-limit is on the CPU side; the race ran at 36 to 49 fps. The cause is not known yet.
+limit is on the CPU side; the race ran at 36 to 49 fps.
+
+**Speed, first round:** sampling the busy threads in the race showed the thread that translates draw commands fully
+used (99.6 % executing, about 3300 draws a frame). Byte-swapping a word at a time, no text formatting for repeated
+warnings, fewer hashes per small draw, whole-block texture unpacking, and `/Ob2` for `runtime/` (CMake's
+RelWithDebInfo default, `/Ob1`, does not inline ordinary functions) took a draw from 5.2 us to 3.3 us. Race alone on
+the PC, RTX 5090: 53.7 and 58.5 fps in two 10 s windows (100 to 115 s); the city before it 44 to 50 fps. That thread
+is still the limit.
+
+**Gamma ramp:** the title's ramp (`sub_82458C20`: `65535 * (i / 255) ^ 0.81`, then the D3D library's BT.709
+conversion) is applied when the frame is presented, on D3D12 and in the Vulkan code (Vulkan not run). It maps 32 to
+32, 64 to 68 and 128 to 134 of 255: a small lift in the midtones.
+
+**Controls, checked in the first race** with scripted input on a virtual pad and through the keyboard bindings, from
+frames 0.25 to 1 s apart: accelerate, brake, steering both ways, handbrake, nitrous, Speedbreaker, camera, rear
+view (LB / Q and Y / C both look back), pause and resume, and gears on the right stick / R and F (they shift in
+automatic too). Not checked: a physical gamepad, reset car (Back), the D-pad actions, and the menu-only buttons.
+
+**Mouse shifted gears, fixed:** mouse movement drove the right stick, so a nudge in any direction changed gear.
+`MouseShift` (bindings.ini, off by default, with a PC Settings row) now decides that; an older file's
+`MouseAim = stick` no longer has an effect here. Repeated with that older file: third gear held through four nudges.
+
+**Sound:** `--check-audio 100:20` over the race: RMS -20.4 dBFS, every frame heard, all six channels carry signal;
+the centre channel reaches full scale in 0.02 % of samples. This shows sound is produced, not that it sounds right.
 
 **Not verified yet**
 
-* Driving: controls other than the accelerator.
 * Correctness: nothing was compared with an Xbox 360 or Xenia. The intro's city scenes look dark, with a black sky;
   the race has its sky.
-* The title's gamma ramp (`sub_82458C20`: `65535 * (i / 255) ^ 0.81`, then the D3D library's BT.709 conversion) is not
-  applied to the presented picture. It maps 32 to 32, 64 to 68 and 128 to 134 of 255: a small lift in the midtones.
 * A capture 22 s after the window opened, during the intro movies, is plain white.
 * Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
   0xC0000100".
-* Vulkan, `--gpu-validation`, audio and the render tests have not been run.
+* Vulkan, `--gpu-validation` and the render tests have not been run.

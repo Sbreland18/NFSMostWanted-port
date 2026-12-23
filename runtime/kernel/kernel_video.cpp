@@ -49,6 +49,12 @@ namespace
 {
     std::atomic<bool> g_profile_gpu_thread{false};
     std::atomic<bool> g_register_census{false}; // --census-registers
+    // The display controller's gamma ramp (GetGammaRamp).
+    constexpr uint32_t kRegDcLutRwIndex = 0x1922, kRegDcLutPwlData = 0x1924, kRegDcLut30Color = 0x1925;
+    std::mutex g_ramp_mutex;
+    uint32_t g_ramp[256] = {};    // under g_ramp_mutex
+    uint32_t g_ramp_version = 0; // under g_ramp_mutex; 0: never written
+    std::atomic<bool> g_ramp_pwl_logged{false};
     // Nanoseconds of the command-processor thread, since the last profile line.
     std::atomic<uint64_t> g_wait_reg_mem_ns{0};
     // The renderer's time (CommandSink::ExecutePacket) on draws and on other packets, and draws.
@@ -201,6 +207,16 @@ namespace
             if (index == kRegCoherStatusHost)
                 value &= ~0x80000000u;
             GuestMemory::Write32(kRegisterBase + index * 4, value);
+            if (index == kRegDcLut30Color)
+            {
+                // The title's D3D library writes each entry (R << 20 | G << 10 | B) and then the next
+                // index with a COND_WRITE: sub_825A20A8 `stwu r8,4(r10)` ... `stwu r3,4(r10)`, r3 = 6434.
+                std::lock_guard lock(g_ramp_mutex);
+                g_ramp[GuestMemory::Read32(kRegisterBase + kRegDcLutRwIndex * 4) & 255] = value;
+                g_ramp_version++;
+            }
+            else if (index == kRegDcLutPwlData && !g_ramp_pwl_logged.exchange(true))
+                LOG_GPU(WARN, "The title set a piecewise gamma ramp (10-bit front buffer): not applied");
             if (g_register_census && (index == 0x1925 || index == 0x1924)) // DC_LUT_30_COLOR, DC_LUT_PWL_DATA
             {
                 const uint32_t entry = GuestMemory::Read32(kRegisterBase + 0x1922 * 4); // DC_LUT_RW_INDEX
@@ -1112,6 +1128,16 @@ void Video::WriteRegister(uint32_t index, uint32_t value)
 namespace Video
 {
     void SetRegisterCensus(bool on) { g_register_census = on; }
+
+    bool GetGammaRamp(uint32_t& version, uint32_t (&entries)[256])
+    {
+        std::lock_guard lock(g_ramp_mutex);
+        if (version == g_ramp_version)
+            return false;
+        version = g_ramp_version;
+        std::copy(std::begin(g_ramp), std::end(g_ramp), entries);
+        return true;
+    }
 
     void SetGpuThreadProfiling(bool on)
     {

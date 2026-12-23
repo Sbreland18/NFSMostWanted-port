@@ -1445,6 +1445,7 @@ namespace
                 uint32_t texture, sampler;
                 float paper_white, peak;
                 float color[12];
+                uint32_t ramp[4 + 256];
             } constants{};
             {
                 PIXScopedEvent event(m_list.Get(), "Present");
@@ -1468,6 +1469,7 @@ namespace
                     constants.paper_white = m_paper_white;
                     constants.peak = m_peak;
                     std::memcpy(constants.color, m_color, sizeof(m_color));
+                    std::memcpy(constants.ramp, m_ramp, sizeof(m_ramp));
                     constants.color[7] = m_hdr ? m_hdr_black : 0.0f;               // g_Color1.w
                     constants.color[11] = m_hdr && m_test_pattern ? 1.0f : 0.0f; // g_Color2.w
                     TransitionPending();
@@ -3381,6 +3383,15 @@ namespace
             m_list->SetComputeRootSignature(m_compute_root != nullptr ? m_compute_root.Get() : m_root_signature.Get());
         }
 
+        void SetGammaRamp(const uint32_t* entries) override
+        {
+            std::memset(m_ramp, 0, sizeof(m_ramp));
+            if (entries == nullptr)
+                return;
+            m_ramp[0] = 1; // g_RampSet.x
+            std::memcpy(m_ramp + 4, entries, 256 * sizeof(uint32_t));
+        }
+
         void SetColorMatrix(const float* matrix) override
         {
             std::memset(m_color, 0, sizeof(m_color));
@@ -5016,6 +5027,7 @@ namespace
         float m_hdr_black = 0.0f;                                      // SetHdrLevels
         bool m_test_pattern = false;                                   // SetHdrTestPattern
         DXGI_HDR_METADATA_HDR10 m_metadata{};
+        uint32_t m_ramp[4 + 256] = {}; // SetGammaRamp: g_RampSet, g_Ramp (present_shaders.h)
         float m_color[12] = {}; // SetColorMatrix: three rows of four (w of the first = 1 when set)
         DXGI_FORMAT m_back_format = kBackBufferFormat;
         std::string m_capture_path; // --capture-output: written after the next present

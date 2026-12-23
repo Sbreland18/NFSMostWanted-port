@@ -9,6 +9,7 @@
 // the RHI (command_processor_draw.cpp) into one logical render target; the last resolved
 // texture is the frame to present.
 
+#include <bitset>
 #include <set>
 
 #include "kernel_video.h"
@@ -415,6 +416,7 @@ private:
     std::unique_ptr<Rhi::Pipeline> m_stretch;                             // Stretch's pass
     bool m_stretch_failed = false;
     std::set<std::string> m_logged_once;
+    std::bitset<0x4000> m_pitch_logged; // RB_SURFACE_INFO pitches already reported
     Rhi::Texture* m_front = nullptr;
     Rhi::Texture* m_present = nullptr; // debug view shown instead of m_front (this frame)
     // Camera jitter. While on, the 3D scene's draws of each frame are shifted by m_jitter

@@ -608,6 +608,12 @@ namespace Rhi
         {
             (void)matrix;
         }
+        // The title's gamma ramp: 256 entries of 10-bit red, green and blue (bits 20-29, 10-19, 0-9),
+        // applied to the presented picture; nullptr for none. Render thread, between frames.
+        virtual void SetGammaRamp(const uint32_t* entries)
+        {
+            (void)entries;
+        }
         // HDR10 output (DeviceDesc::hdr) as it is now: whether the display is in HDR mode and
         // HDR10 is presented, and the levels in use (nits).
         // Automatic peak: the display's, at most this many times paper white (the picture is

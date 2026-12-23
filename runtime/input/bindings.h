@@ -32,6 +32,9 @@ struct Bindings
     float mouse_sensitivity = 1.0f;
     bool invert_y = false;
     bool mouse_aim_direct = true;
+    // Mouse movement on the right stick at all (MouseShift = off, the default): this game shifts
+    // gears with the right stick, in automatic too, so a nudged mouse would change gear.
+    bool mouse_shift = false;
     // Gyro aim (GyroAim = on, the default) for gamepads with a gyroscope (DualSense, DualShock 4,
     // Switch Pro, Steam Deck): the controller's turn rate adds to the camera turn through the same
     // direct path as the mouse, GyroSensitivity degrees of camera per degree of controller.

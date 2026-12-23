@@ -74,7 +74,9 @@ private:
     bool m_color_filter_set = false;
     // HDR calibration (graphics.ini PaperWhite / PeakBrightness / BlackLevel), applied live.
     void ApplyHdrLevels();
+    void ApplyGammaRamp();
     float m_hdr_paper_white = -1.0f, m_hdr_peak = -1.0f;
+    uint32_t m_ramp_version = 0; // Video::GetGammaRamp
     int m_hdr_black = 0;
     bool m_hdr_test_pattern = false;
     Port::Config::ColorFilter m_color_filter = Port::Config::ColorFilter::Off;

@@ -1,8 +1,7 @@
 # Open items
 
-* **Controls:** the defaults follow the owner's list. Still to check in the running game: rear view (the list
-  says "LB or Y"), manual shifting on the right stick, and that `MouseAim` does not shift gears, since the
-  mouse drives the same stick.
+* **Controls:** the driving controls were checked with scripted input (docs/phase2-first-frame.md). Still to check:
+  a physical gamepad, reset car (Back), and the D-pad actions in free roam.
 * **Linux host-only build:** not run yet. It runs in a cloud container, which needs the repository on GitHub.
 * **Launcher:** not copied from TheRoyaltyBox yet; it comes with its new manifest and theme in Phase 7.
 * **Imports:** 114 of the 366 imports are logged stubs (88 xam, 26 xboxkrnl); audit as they are hit.

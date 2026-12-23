@@ -298,13 +298,12 @@ namespace
                          }});
             Page controls{"Controls",
                           {
-                              {"Mouse aim", "MouseAim", Store::Owned, {{"Direct", "direct"}, {"Stick", "stick"}},
-                               "Direct: the mouse turns the camera without dead zone or acceleration. Stick: the mouse drives the "
-                               "right stick."},
+                              {"Mouse shifts gears", "MouseShift", Store::Owned, kOnOff,
+                               "On: pushing the mouse up or down shifts gear, as the right stick does. Off: moving the mouse does nothing."},
                               {"Mouse sensitivity", "MouseSensitivity", Store::Owned,
                                {{"0.25", "0.25"}, {"0.5", "0.5"}, {"0.75", "0.75"}, {"1", "1"}, {"1.25", "1.25"}, {"1.5", "1.5"},
                                 {"2", "2"}, {"2.5", "2.5"}, {"3", "3"}, {"4", "4"}},
-                               "How far the camera turns per mouse count."},
+                               "How little mouse movement shifts gear."},
                               {"Invert look", "InvertY", Store::Owned, kOnOff, "Mouse up looks down."},
                               {"Sneak (RT)", "SneakMode", Store::Owned, {{"Hold", "hold"}, {"Toggle", "toggle"}},
                                "Hold: sneak (Free Play) or run (Challenge) while RT is held. Toggle: a press keeps it "

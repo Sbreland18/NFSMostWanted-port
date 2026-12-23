@@ -37,10 +37,9 @@ DpadRight = Right
 LeftStickClick = M
 MenuBack = Escape
 
-# Mouse camera. stick: the mouse drives the right stick by its speed, full deflection at
-# 1500 / MouseSensitivity counts per second. direct (each count turns the camera by a fixed
-# angle) needs this game's camera hook, which is not written yet; until then it acts as stick.
-MouseAim = stick
+# Moving the mouse during a race. off: it does nothing. on: it drives the right stick, so a push
+# up or down shifts gear (full deflection at 1500 / MouseSensitivity counts per second).
+MouseShift = off
 MouseSensitivity = 1.0
 InvertY = false
 

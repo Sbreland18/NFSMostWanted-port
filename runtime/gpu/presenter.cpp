@@ -1,6 +1,7 @@
 #include "presenter.h"
 
 #include "graphics_preset.h"
+#include "kernel_video.h"
 #include "log.h"
 #include "pc_settings.h"
 #include "port_config.h"
@@ -42,6 +43,17 @@ void Presenter::ApplyHdrLevels()
         LOG_GPU(INFO, "HDR calibration marks %s%s", marks ? "shown" : "hidden",
                 marks && !m_device->Hdr().active ? " (SDR output: not drawn)" : "");
     }
+}
+
+// The title's own gamma ramp, looked up as the picture is presented, as the console does.
+void Presenter::ApplyGammaRamp()
+{
+    uint32_t entries[256];
+    if (!Video::GetGammaRamp(m_ramp_version, entries))
+        return;
+    m_device->SetGammaRamp(entries);
+    LOG_GPU(INFO, "Gamma ramp from the title: 32 -> %u, 64 -> %u, 128 -> %u, 192 -> %u of 1023 (green)", (entries[32] >> 10) & 1023,
+            (entries[64] >> 10) & 1023, (entries[128] >> 10) & 1023, (entries[192] >> 10) & 1023);
 }
 
 // I + E (I - S), applied when the frame is presented (d3d12_device.cpp, ColorMatrix).
@@ -253,6 +265,7 @@ bool Presenter::Init(uint32_t width, uint32_t height, int gpu_validation, bool s
             LOG_GPU(INFO, "Ray tracing is available but RenderTier = raster: every ray-traced effect stays off");
     }
     ApplyHdrLevels();
+    ApplyGammaRamp();
     {
         // Frame generation on this GPU, for the PC Settings row (most frames shown per
         // rendered one, per SDK; 0: unavailable, the reason logged by the device).
@@ -386,6 +399,7 @@ void Presenter::OnSwap(const Video::SwapInfo& swap, Rhi::Texture* frame)
         m_frame_log_last_ns = now;
     }
     ApplyHdrLevels();
+    ApplyGammaRamp();
     if (const auto filter = Port::Config::Get().color_filter; !m_color_filter_set || filter != m_color_filter)
     {
         m_color_filter_set = true;
@@ -419,6 +433,7 @@ void Presenter::Represent(Rhi::Texture* frame)
 {
     m_overlay->OnFrame(SDL_GetTicksNS());
     ApplyHdrLevels();
+    ApplyGammaRamp();
     m_device->EndFrame(frame, Port::Config::Get().vsync ? 1 : 0);
     if (const uint32_t w = m_pending_width.exchange(0), h = m_pending_height.exchange(0); w != 0 && h != 0)
         m_device->Resize(w, h);

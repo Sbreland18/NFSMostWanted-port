@@ -328,7 +328,7 @@ void HostInput::HandleEvent(const SDL_Event& e)
             std::lock_guard lock(m_mutex);
             m_look_dx += e.motion.xrel, m_look_dy += e.motion.yrel;
         }
-        else if (captured) // stick mode, or the game reads the right stick for something else
+        else if (captured && m_bindings.mouse_shift) // stick mode, or the game reads the right stick for something else
             m_mouse_dx += e.motion.xrel, m_mouse_dy += e.motion.yrel; // (knobs, antennas: a prompt)
         return;
     }
@@ -1133,6 +1133,8 @@ namespace
             return b.adaptive_triggers ? "on" : "off";
         else if (_stricmp(name, "MenuMouse") == 0)
             return b.menu_mouse ? "on" : "off";
+        else if (_stricmp(name, "MouseShift") == 0)
+            return b.mouse_shift ? "on" : "off";
         else if (_stricmp(name, "ButtonPrompts") == 0)
             return b.prompts == Bindings::Prompts::Auto ? "auto" : b.prompts == Bindings::Prompts::Xbox ? "xbox" : "playstation";
         else if (_stricmp(name, "SprintMode") == 0)

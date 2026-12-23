@@ -14,7 +14,26 @@ cbuffer SharedConstants : register(b2, space4)
     uint g_Texture; uint g_Sampler; float g_PaperWhite; float g_Peak;
     float4 g_Color0, g_Color1, g_Color2; // present only: colour matrix rows (xyz); g_Color0.w = 1 when set;
                                          // HDR10: g_Color1.w black point, g_Color2.w = 1 for the test marks
+    uint4 g_RampSet;                     // present only: x = 1 when the title set a gamma ramp
+    uint4 g_Ramp[64];                    // its 256 entries, 10 bits each: red 20-29, green 10-19, blue 0-9
 };
+// The console's display controller looks each colour up in the title's gamma ramp on the way to the
+// screen; in between two entries (an upscaled picture has such colours) the result is interpolated.
+float3 GammaRamp(float3 c)
+{
+    if (g_RampSet.x == 0)
+        return c;
+    const float3 at = saturate(c) * 255.0;
+    const uint3 low = uint3(at), high = min(low + 1, 255);
+    const uint3 shift = uint3(20, 10, 0);
+    float3 a, b;
+    [unroll] for (uint k = 0; k < 3; k++)
+    {
+        a[k] = float((g_Ramp[low[k] >> 2][low[k] & 3] >> shift[k]) & 1023);
+        b[k] = float((g_Ramp[high[k] >> 2][high[k] & 3] >> shift[k]) & 1023);
+    }
+    return lerp(a, b, at - float3(low)) / 1023.0;
+}
 float3 ColorMatrix(float3 lin)
 {
     return g_Color0.w > 0.5 ? max(float3(dot(g_Color0.xyz, lin), dot(g_Color1.xyz, lin), dot(g_Color2.xyz, lin)), 0.0) : lin;
@@ -35,7 +54,7 @@ V main(uint id : SV_VertexID)
 inline constexpr char kBlitPixel[] = R"HLSL(
 float4 main(V i) : SV_Target
 {
-    float3 c = g_Textures[g_Texture].Sample(g_Samplers[g_Sampler], i.uv).rgb;
+    float3 c = GammaRamp(g_Textures[g_Texture].Sample(g_Samplers[g_Sampler], i.uv).rgb);
     if (g_Color0.w > 0.5) // in linear light (display gamma 2.2), back to the picture's encoding
         c = pow(saturate(ColorMatrix(pow(saturate(c), 2.2))), 1.0 / 2.2);
     return float4(c, 1.0);
@@ -96,7 +115,7 @@ float3 TestMarks(float2 uv, float3 nits)
 }
 float4 main(V i) : SV_Target
 {
-    float3 sdr = BlackPoint(saturate(g_Textures[g_Texture].Sample(g_Samplers[g_Sampler], i.uv).rgb));
+    float3 sdr = BlackPoint(GammaRamp(saturate(g_Textures[g_Texture].Sample(g_Samplers[g_Sampler], i.uv).rgb)));
     float3 lin = saturate(ColorMatrix(pow(sdr, 2.2)));
     float y = dot(lin, float3(0.2126, 0.7152, 0.0722));
     const float knee = 0.75;

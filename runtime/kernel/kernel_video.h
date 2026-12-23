@@ -40,6 +40,11 @@ namespace Video
     // with the ring empty (Phase 4 milestone 9).
     void SetGpuThreadProfiling(bool on);
 
+    // The gamma ramp the title last wrote to the display controller (DC_LUT_30_COLOR, 256 entries
+    // of 10-bit red, green and blue as the register holds them). False while version is current
+    // (it is updated otherwise) and before the title wrote one.
+    bool GetGammaRamp(uint32_t& version, uint32_t (&entries)[256]);
+
     // --census-registers: log each distinct colour target, resolve and texture format, exponent
     // bias and gamma ramp the title uses, once.
     void SetRegisterCensus(bool on);

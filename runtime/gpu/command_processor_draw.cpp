@@ -147,8 +147,27 @@ namespace
     // Copy guest bytes with an endian swap. `phys` must be aligned to 4.
     void CopySwapped(uint8_t* dst, const uint8_t* src, uint32_t size, uint32_t endian)
     {
+        // Whole words first (vectorised by the compiler: this runs for every changed vertex chunk),
+        // then the bytes left over.
+        const uint32_t words = size / 4;
+        const auto each_word = [&](auto swap) {
+            for (uint32_t i = 0; i < words; i++)
+            {
+                uint32_t v;
+                memcpy(&v, src + 4 * size_t(i), 4);
+                v = swap(v);
+                memcpy(dst + 4 * size_t(i), &v, 4);
+            }
+        };
+        switch (endian & 3)
+        {
+        case 1: each_word([](uint32_t v) { return ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); }); break;
+        case 2: each_word([](uint32_t v) { return (v << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | (v >> 24); }); break;
+        case 3: each_word([](uint32_t v) { return (v << 16) | (v >> 16); }); break;
+        default: memcpy(dst, src, size_t(words) * 4); break;
+        }
         const uint32_t x = EndianXor(endian);
-        for (uint32_t i = 0; i < size; i++)
+        for (uint32_t i = words * 4; i < size; i++)
             dst[i] = src[i ^ x];
     }
 
@@ -382,7 +401,7 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
         k.checked_frame = m_frames;
         // A chunk never seen to change: sampled hash each frame, full hash every
         // kFullCheckFrames frames (as guest textures).
-        const uint64_t sampled = SampledHash(src.data, src.bytes, 4);
+        const uint64_t sampled = always ? 0 : SampledHash(src.data, src.bytes, 4);
         if (k.uploaded && !k.dynamic && !always && sampled == k.sampled && m_frames < k.full_frame + kFullCheckFrames)
         {
             flush();
@@ -396,12 +415,14 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
         }
         else
             k.full_frame = m_frames;
-        k.sampled = sampled;
         if (k.uploaded && hash == k.hash)
         {
+            if (!always)
+                k.sampled = sampled;
             flush();
             continue;
         }
+        k.sampled = always ? SampledHash(src.data, src.bytes, 4) : sampled;
         k.dynamic |= k.uploaded;
         k.uploaded = true;
         k.hash = hash;
@@ -975,8 +996,11 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
             LOG_GPU(INFO, "  draw %u not rendered (line %d)", m_draw_in_frame, __LINE__);
         return;
     }
-    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != RenderWidth())
+    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != RenderWidth() && !m_pitch_logged[pitch])
+    {
+        m_pitch_logged[pitch] = true; // most draws of a frame can come here: no formatting for each
         LogOnce("Render target pitch %u drawn into the %ux%u logical target", pitch, RenderWidth(), RenderHeight());
+    }
     if (const uint32_t format = (R(RB_COLOR_INFO) >> 16) & 0xF; format > 1)
         LogOnce("Render target format %u drawn as 8_8_8_8", format);
     // RB_DEPTHCONTROL (registers.h): stencil_enable 0, z_enable 1, z_write_enable 2, zfunc 4-6
@@ -1994,6 +2018,21 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         for (uint32_t z = 0; z < slices; z++)
         {
             const uint8_t* slice = src + size_t(z) * slice_stride;
+            // Blocks of whole words: gathered as they are, then swapped in one vectorised pass.
+            if (bpp >= 4)
+            {
+                std::vector<uint8_t>& raw = m_chunk_bytes;
+                raw.resize(texels.size());
+                const auto gather = [&]<uint32_t N>() {
+                    uint8_t* out = raw.data();
+                    for (uint32_t y = 0; y < blocks_h; y++)
+                        for (uint32_t x = 0; x < blocks_w; x++, out += N)
+                            memcpy(out, slice + (tiled ? uint32_t(Tiled2D(int32_t(x), int32_t(y), pitch_aligned, log2_bpp)) : (y * pitch_blocks + x) * N), N);
+                };
+                bpp == 4 ? gather.template operator()<4>() : bpp == 8 ? gather.template operator()<8>() : gather.template operator()<16>();
+                CopySwapped(texels.data(), raw.data(), uint32_t(raw.size()), endian);
+            }
+            else
             for (uint32_t y = 0; y < blocks_h; y++)
                 for (uint32_t x = 0; x < blocks_w; x++)
                 {

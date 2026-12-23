@@ -963,6 +963,15 @@ namespace
 
         // Colour transform of the presented picture (the colour-blind filters), as on D3D12:
         // three rows of four, the first row's w = 1 when set.
+        void SetGammaRamp(const uint32_t* entries) override
+        {
+            std::memset(m_ramp, 0, sizeof(m_ramp));
+            if (entries == nullptr)
+                return;
+            m_ramp[0] = 1; // g_RampSet.x
+            std::memcpy(m_ramp + 4, entries, 256 * sizeof(uint32_t));
+        }
+
         void SetColorMatrix(const float* matrix) override
         {
             std::memset(m_color, 0, sizeof(m_color));
@@ -4652,8 +4661,10 @@ namespace
                     uint32_t texture, sampler;
                     float paper_white, peak;
                     float color[12];
-                } constants{src_index, m_linear_clamp, m_paper_white, m_peak, {}};
+                    uint32_t ramp[4 + 256];
+                } constants{src_index, m_linear_clamp, m_paper_white, m_peak, {}, {}};
                 std::memcpy(constants.color, m_color, sizeof(m_color));
+                std::memcpy(constants.ramp, m_ramp, sizeof(m_ramp));
                 constants.color[7] = m_hdr ? m_hdr_black : 0.0f;                // g_Color1.w
                 constants.color[11] = m_hdr && m_test_pattern ? 1.0f : 0.0f; // g_Color2.w
                 DrawFullscreen(*m_present, (float(m_extent.width) - w) * 0.5f, (float(m_extent.height) - h) * 0.5f, w, h, &constants,
@@ -5558,6 +5569,7 @@ namespace
         VkFormat m_present_format = VK_FORMAT_UNDEFINED; // the format m_present and m_overlay_blit were made for
         std::unique_ptr<Rhi::Pipeline> m_present, m_overlay_blit;
         uint32_t m_linear_clamp = 0;
+        uint32_t m_ramp[4 + 256] = {}; // SetGammaRamp: g_RampSet, g_Ramp (present_shaders.h)
         float m_color[12] = {}; // SetColorMatrix: three rows of four (w of the first = 1 when set)
         bool m_overlay_ready = false;
         ImDrawData* m_overlay_data = nullptr;

@@ -8,6 +8,12 @@
 # NFSMWKernel, NFSMWGpu, ...): the runtime libraries, the renderer and the unit tests are built, the
 # runners, patches and game executables are not. Third-party libraries are built once.
 
+# CMake's RelWithDebInfo is /Ob1 for clang-cl: only functions marked inline are inlined, and the
+# renderer's small helpers cost a call per texel block or register. This folder only; the
+# generated code keeps its own flags.
+string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+string(REPLACE "/Ob1" "/Ob2" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
+
 set(NFSMW_FIRST_INSTANCE ON)
 set(NFSMW_ANY_TITLE OFF)
 foreach(NFSMW_ENTRY IN LISTS NFSMW_TITLES)
