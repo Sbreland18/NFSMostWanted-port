@@ -40,6 +40,10 @@ namespace Video
     // with the ring empty (Phase 4 milestone 9).
     void SetGpuThreadProfiling(bool on);
 
+    // --census-registers: log each distinct colour target, resolve and texture format, exponent
+    // bias and gamma ramp the title uses, once.
+    void SetRegisterCensus(bool on);
+
     // The title wrote the ring buffer's write pointer (patches/gpu_kick.cpp): wake the
     // command-processor thread if it is waiting for work. Any guest thread.
     void NotifyRingWritten();

@@ -3,9 +3,9 @@
 Fork: `Sbreland18/XenonRecomp` branch `nfsmw`, from `bk-trilogy` at `92050e3`. `powershell tools/recomp.ps1`,
 dev PC, 2026-12-23.
 
-| Functions | Unsupported instr. | Switch errors | Missed jump tables | Split functions | `// ERROR` | XenonRecomp exit |
-| ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| 56,650 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Functions | Unsupported instr. | Traps in generated code | Switch errors | Missed jump tables | Split functions | `// ERROR` | XenonRecomp exit |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| 56,650 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ## Burn-down
 
@@ -18,6 +18,27 @@ dev PC, 2026-12-23.
 | 3 tables cut short, which nothing reported (`0x822C7720`: 10, `0x822C89F8`: 7, `0x822E7CE0`: 7) | corrected |
 | 2 missed tables verified by their `cmplwi`, 17 that end exactly at their lowest case label | 0 missed |
 | Halfword-offset table at `0x82063BA8` (18 entries, callers check `cmplwi r5,17`) | 0 reported |
+
+### Correction: 27 traps the first count missed
+
+The first "0 unsupported" was wrong. XenonRecomp knew four instructions only in part and wrote a breakpoint
+(`__builtin_debugtrap`) for the forms it did not know, without reporting them. The owner's first drive reached one
+and the game closed when the race took over from the intro (`sub_8245CA98`, `vpkd3d128 v10,v10,4,2,2`; Windows
+Application Error 0x80000003 at +0x11348DA, nothing in the port's log).
+
+| Instruction | Missing form | Places |
+| :--- | :--- | ---: |
+| `vpkd3d128` | type 4 (four signed shorts), type 3 (two half floats) | 7 |
+| `vupkd3d128` | type 3 (two half floats) | 8 |
+| `vcmpbfp`, `vcmpbfp128` | all (bounds compare) | 12 |
+
+Also fixed: `vpkd3d128` type 5 (four half floats) wrote its result over its source while reading it, so the 8 places
+that pack a register into itself got wrong numbers, silently.
+
+All are in the fork. Each generated form was compared with a separate scalar reference on 400,000 random vectors
+(NaNs, denormals and out-of-range values included): 0 differences. An unknown form is now printed as "Unsupported
+instruction form", `tools/recomp.ps1` counts the traps in the generated code, and the crash handler reports one with
+its guest function (`runtime/kernel/host_os.cpp`).
 
 529 tables in total. `find_split_functions.py` lists two functions for review: `0x8236D650` ends in a call to
 `exit` and `0x82885648` in a thread exit, so the code after each is a separate function.

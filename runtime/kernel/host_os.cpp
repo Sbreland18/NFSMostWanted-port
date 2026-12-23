@@ -127,9 +127,10 @@ namespace
     {
         const EXCEPTION_RECORD* r = info->ExceptionRecord;
         const DWORD code = r->ExceptionCode;
-        // Only real faults; C++ exceptions, debug output etc. are left alone.
+        // Only real faults; C++ exceptions, debug output etc. are left alone. A breakpoint is one:
+        // the recompiler writes a trap where it cannot translate an instruction.
         if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
-            code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION)
+            code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION && code != EXCEPTION_BREAKPOINT)
             return EXCEPTION_CONTINUE_SEARCH;
         char kind[192];
         const void* fault = nullptr;
@@ -139,6 +140,8 @@ namespace
             snprintf(kind, sizeof(kind), "Access violation (%s)", op == 0 ? "read" : op == 1 ? "write" : "execute");
             fault = reinterpret_cast<const void*>(r->ExceptionInformation[1]);
         }
+        else if (code == EXCEPTION_BREAKPOINT)
+            snprintf(kind, sizeof(kind), "Breakpoint (a trap in the code)");
         else
             snprintf(kind, sizeof(kind), "Exception 0x%08lX", code);
         const auto rip = reinterpret_cast<uintptr_t>(r->ExceptionAddress);
@@ -398,7 +401,7 @@ namespace
             fault = info->si_addr;
         }
         else
-            snprintf(kind, sizeof(kind), "Signal %d (%s)", signal, signal == SIGILL ? "illegal instruction" : "arithmetic");
+            snprintf(kind, sizeof(kind), "Signal %d (%s)", signal, signal == SIGILL ? "illegal instruction" : signal == SIGTRAP ? "a trap in the code" : "arithmetic");
         const uint64_t offset = uint64_t(reinterpret_cast<uintptr_t>(rip) - reinterpret_cast<uintptr_t>(&__executable_start));
         g_report(kind, fault, rip, offset);
         // Not handled: the default action (core dump) follows when the fault repeats.
@@ -414,7 +417,7 @@ void HostOs::InstallCrashHandler(CrashReport report)
     sa.sa_sigaction = OnFault;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    for (int signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE})
+    for (int signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP})
         sigaction(signal, &sa, nullptr);
 }
 

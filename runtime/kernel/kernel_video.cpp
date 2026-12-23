@@ -41,12 +41,14 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 
 namespace
 {
     std::atomic<bool> g_profile_gpu_thread{false};
+    std::atomic<bool> g_register_census{false}; // --census-registers
     // Nanoseconds of the command-processor thread, since the last profile line.
     std::atomic<uint64_t> g_wait_reg_mem_ns{0};
     // The renderer's time (CommandSink::ExecutePacket) on draws and on other packets, and draws.
@@ -199,6 +201,14 @@ namespace
             if (index == kRegCoherStatusHost)
                 value &= ~0x80000000u;
             GuestMemory::Write32(kRegisterBase + index * 4, value);
+            if (g_register_census && (index == 0x1925 || index == 0x1924)) // DC_LUT_30_COLOR, DC_LUT_PWL_DATA
+            {
+                const uint32_t entry = GuestMemory::Read32(kRegisterBase + 0x1922 * 4); // DC_LUT_RW_INDEX
+                if (index == 0x1924)
+                    LOG_GPU(INFO, "census: gamma ramp, piecewise entry %u = %08X", entry, value);
+                else if ((entry & 31) == 0)
+                    LOG_GPU(INFO, "census: gamma ramp entry %u = %u %u %u of 1023", entry, (value >> 20) & 1023, (value >> 10) & 1023, value & 1023);
+            }
             if (index >= kRegScratch0 && index < kRegScratch0 + 8)
             {
                 const uint32_t n = index - kRegScratch0;
@@ -210,6 +220,57 @@ namespace
                     else
                         LOG_GPU(WARN, "null GPU: scratch %u write-back to unallocated physical 0x%08X", n, phys);
                 }
+            }
+        }
+
+        // --census-registers: each distinct value of the fields that scale or convert colours, once
+        // (a colour target's format and exponent bias, a resolve's source, format and bias, a
+        // texture's format, signs and exponent adjust), with the draw it was first seen at. Field
+        // positions as Xenia's registers.h (RB_COLOR_INFO color_format 16-19, color_exp_bias 20-25;
+        // RB_COPY_DEST_INFO format 7-12, exp_bias 16-21) and xenos.h (texture fetch constant).
+        template <typename Reader>
+        void CensusPacket(Reader rd, uint32_t op, uint32_t at, uint32_t n)
+        {
+            constexpr uint32_t kSetConstant = 0x2D, kDrawIndx = 0x22, kDrawIndx2 = 0x36;
+            const auto reg = [](uint32_t index) { return GuestMemory::Read32(kRegisterBase + index * 4); };
+            const auto signed6 = [](uint32_t v) { return int32_t(v << 26) >> 26; };
+            if (op == kSetConstant && n >= 2 && g_sink == nullptr)
+            {
+                // The null GPU has no use for constants, the census has: as CommandProcessor::SetConstant.
+                constexpr uint32_t kBases[5] = {0x4000, 0x4800, 0x4900, 0x4908, 0x2000};
+                const uint32_t info = rd(at + 1), type = (info >> 16) & 0xFF;
+                if (type < 5)
+                    for (uint32_t k = 1; k < n; k++)
+                        WriteRegister(kBases[type] + (info & 0x7FF) + k - 1, rd(at + 1 + k));
+                return;
+            }
+            if (op != kDrawIndx && op != kDrawIndx2)
+                return;
+            static std::set<uint64_t> seen;
+            static uint64_t draws = 0;
+            draws++;
+            const unsigned long long draw = draws;
+            const uint32_t mode = reg(0x2208) & 7;
+            if (mode == 6)
+            {
+                const uint32_t control = reg(0x2318), info = reg(0x231B), color = reg((control & 7) == 0 || (control & 7) > 3 ? 0x2001 : 0x2002 + (control & 7)); // RB_COLOR1_INFO 0x2003
+                if (seen.insert((1ull << 60) | (uint64_t(control & 0x700007) << 32) | (info & 0x013FFFFF)).second)
+                    LOG_GPU(INFO, "census: resolve source %u command %u -> format %u number %u exp bias %d swap %u, colour info %08X, pitch %08X, draw %llu", control & 7,
+                            (control >> 20) & 3, (info >> 7) & 0x3F, (info >> 13) & 7, signed6(info >> 16), (info >> 24) & 1, color, reg(0x231A), draw);
+                return;
+            }
+            const uint32_t color = reg(0x2001);
+            if (seen.insert((2ull << 60) | (uint64_t(mode) << 32) | (color & 0x03FF0000)).second)
+                LOG_GPU(INFO, "census: mode %u colour format %u exp bias %d (RB_COLOR_INFO %08X, surface %08X, mask %08X), draw %llu", mode, (color >> 16) & 0xF,
+                        signed6(color >> 20), color, reg(0x2000), reg(0x2104), draw);
+            for (uint32_t t = 0; t < 32; t++)
+            {
+                const uint32_t base = 0x4800 + t * 6, d0 = reg(base), d1 = reg(base + 1), d3 = reg(base + 3);
+                if ((d0 & 3) != 2)
+                    continue;
+                if (seen.insert((3ull << 60) | (uint64_t((d0 >> 2) & 0xFF) << 32) | (uint64_t(d1 & 0x3F) << 24) | (d3 & 0x7FFFF)).second)
+                    LOG_GPU(INFO, "census: texture %u format %u signs %02X number %u swizzle %03X exp adjust %d at %08X, draw %llu", t, d1 & 0x3F, (d0 >> 2) & 0xFF, d3 & 1,
+                            (d3 >> 1) & 0xFFF, signed6(d3 >> 13), d1 & 0xFFFFF000, draw);
             }
         }
 
@@ -405,6 +466,8 @@ namespace
                     n > 1 ? rd(at + 2) : 0, n > 2 ? rd(at + 3) : 0, n > 3 ? rd(at + 4) : 0);
             if ((h & 1) != 0 && (bin_mask & bin_select) == 0)
                 return 1 + n; // predicated off for the current tile
+            if (g_register_census)
+                CensusPacket(rd, op, at, n);
             switch (op)
             {
             case PM4_INDIRECT_BUFFER:
@@ -1048,6 +1111,8 @@ void Video::WriteRegister(uint32_t index, uint32_t value)
 
 namespace Video
 {
+    void SetRegisterCensus(bool on) { g_register_census = on; }
+
     void SetGpuThreadProfiling(bool on)
     {
         g_profile_gpu_thread = on;

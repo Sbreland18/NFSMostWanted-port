@@ -60,6 +60,10 @@ foreach ($g in $games) {
     ($u | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ', '
     "switch errors: $($sw.Count) ($(($sw | Sort-Object -Unique).Count) tables)"
     "undecodable: $(($lines | Select-String 'Unable to decode').Count)"
+    # Instruction forms the recompiler knows only partly: each is a breakpoint in the generated code,
+    # which stops the game when it is reached.
+    $traps = (Select-String -Path (Join-Path $out '*.cpp') -Pattern '__builtin_debugtrap|__builtin_trap').Count
+    "traps in generated code: $traps"
     $other = $lines | Where-Object { $_ -notmatch 'Unrecognized instruction|Switch case at|Unable to decode' }
     if ($other) { "other output:"; $other | Select-Object -First 10 }
 }
