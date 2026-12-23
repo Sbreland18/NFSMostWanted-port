@@ -52,11 +52,13 @@ the centre channel reaches full scale in 0.02 % of samples. This shows sound is 
 Captured before and after on D3D12, RTX 5090, 92 to 105 s: sky, sunlight, smoke and cast shadows are now there. Not
 compared with a console.
 
+The plain white capture at 22 s is not a fault: captured once a second, the attract movie cuts between white flashes
+(20, 22, 24 s) and car shots.
+
 **Not verified yet**
 
 * Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
   cutscene; it may be a warning light drawn wrongly.
-* A capture 22 s after the window opened, during the intro movies, is plain white.
 * Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
   0xC0000100".
 * Vulkan, `--gpu-validation` and the render tests have not been run.
