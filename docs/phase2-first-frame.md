@@ -55,10 +55,16 @@ compared with a console.
 The plain white capture at 22 s is not a fault: captured once a second, the attract movie cuts between white flashes
 (20, 22, 24 s) and car shots.
 
+**Vulkan:** `Backend = vulkan` runs the same route to the first race; eight captures (movies, main menu, cutscene, race)
+show the same picture as D3D12 by eye, fixes included.
+
+**D3D12 debug layer** (`--gpu-validation`, same route, 112 s): only ID 989 (CheckFeatureSupport is superseded),
+reported at start-up; no other message.
+
 **Not verified yet**
 
 * Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
   cutscene; it may be a warning light drawn wrongly.
 * Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
   0xC0000100".
-* Vulkan, `--gpu-validation` and the render tests have not been run.
+* Vulkan was not run with its validation layer (not built here). The render tests are not written.
