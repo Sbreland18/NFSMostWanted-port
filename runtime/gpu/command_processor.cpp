@@ -463,13 +463,19 @@ void CommandProcessor::TraceDraw(uint32_t opcode, const uint32_t* data, uint32_t
                      f.stride, f.isSigned ? " signed" : "", f.isInteger ? " int" : "", f.isMini ? " mini" : "");
             line += buf;
         }
-    for (uint32_t t = 0; t < 4; t++)
+    for (uint32_t t = 0; t < 8; t++)
     {
         const uint32_t base = FETCH_CONSTANTS + 6 * t;
         if ((r(base) & 3) != 2) // fetch constant type 2 = texture
             continue;
         snprintf(buf, sizeof(buf), " | tf%u %08X %08X %08X %08X %08X %08X", t, r(base), r(base + 1), r(base + 2), r(base + 3),
                  r(base + 4), r(base + 5));
+        line += buf;
+    }
+    for (uint32_t c = 0; c < 16; c++) // the pixel shader's first constants
+    {
+        const uint32_t base = 0x4400 + 4 * c;
+        snprintf(buf, sizeof(buf), " | pc%u %g %g %g %g", c, RegFloat(base), RegFloat(base + 1), RegFloat(base + 2), RegFloat(base + 3));
         line += buf;
     }
     LOG_GPU(INFO, "%s", line.c_str());

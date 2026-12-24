@@ -243,11 +243,10 @@ namespace
                          }});
             p.push_back({"Effects",
                          {
-                             {"Camera shake", "CameraShake", Store::Graphics, kOnOff, "The camera's shake on hits and crashes.", true},
-                             {"Motion blur", "MotionBlur", Store::Graphics, kOnOff, "The blur of fast camera movement.", true},
-                             {"Bloom", "Bloom", Store::Graphics, kOnOff, "The glow around bright lights.", true},
-                             {"Depth of field", "DepthOfField", Store::Graphics, kOnOff, "The blur of what is out of focus.", true},
-                             {"Letterbox", "Letterbox", Store::Graphics, kOnOff, "The black bars of scripted scenes.", true},
+                             {"Camera shake", "CameraShake", Store::Graphics, kOnOff, "The camera's shake on hits and crashes."},
+                             {"Motion blur", "MotionBlur", Store::Graphics, kOnOff, "The blur at the edges of the picture at speed."},
+                             {"Bloom", "Bloom", Store::Graphics, kOnOff, "The glow around bright lights."},
+                             {"Depth of field", "DepthOfField", Store::Graphics, kOnOff, "The blur of what is out of focus, in cutscenes."},
                              {"Accessibility", "", Store::Header, {}, ""},
                              {"Colour filter", "ColorFilter", Store::Graphics,
                               {{"Off", "off"}, {"Protanopia", "protanopia"}, {"Deuteranopia", "deuteranopia"}, {"Tritanopia", "tritanopia"}},
@@ -378,9 +377,6 @@ namespace
             return "Needs Static geometry cache on.";
         if ((k == "RtNrcRadiance" || k == "RtNrcFeatureSize") && (!On("RtNrc") || !pt))
             return "Needs Path tracing and Neural Radiance Cache on.";
-        for (const char* unhooked : {"CameraShake", "MotionBlur", "Bloom", "DepthOfField", "Letterbox"})
-            if (k == unhooked)
-                return "Not hooked in this game yet: the setting has no effect.";
         return "";
     }
     std::atomic<bool> g_open{false};

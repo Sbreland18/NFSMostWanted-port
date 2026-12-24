@@ -82,13 +82,12 @@ Borderless = off
 PauseOnFocusLoss = on
 BackgroundFrameRate = 30
 
-# Effects (off removes them; on is the game's own look), applied at the next start: the
-# camera's shake on hits and crashes, motion blur, the glow around bright lights, depth of field, and the black bars of scripted scenes.
+# Effects (off removes them; on is the game's own look): the camera's shake on hits and crashes,
+# the blur at speed, the glow around bright lights, and what is out of focus in cutscenes.
 CameraShake = on
 MotionBlur = on
 Bloom = on
 DepthOfField = on
-Letterbox = on
 
 # Photo Mode: F9 (or a gamepad's Back + right stick click) freezes the game and frees the camera.
 # Keys: mouse to look, WASD to move, E / Q up and down, Shift faster, Ctrl slower, Z / C roll,
@@ -432,7 +431,7 @@ Preset = custom
                 else if (Is(name, "DepthOfField"))
                     ok = ParseBool(value, c.depth_of_field);
                 else if (Is(name, "DamageBlur"))
-                    ok = true; // written by earlier builds (a Condemned effect); Condemned 2 has none
+                    ok = true; // an earlier port's
                 else if (Is(name, "Bloom"))
                     ok = ParseBool(value, c.bloom);
                 else if (Is(name, "Letterbox"))

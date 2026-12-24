@@ -118,3 +118,18 @@ in `achievements.json`. Not verified: an unlock by the title itself, which needs
 `Language` (Effects page) now reaches the title: `sub_822BCBC8` loads a language's text and the title always asks for
 English first (`patches/nfsmw/language.cpp`). Ten languages are on the disc; German and Polish were looked at in the menus.
 Speech and movies are English.
+
+## Effect switches
+
+`MotionBlur`, `Bloom`, `DepthOfField` and `CameraShake` (Effects page) act at once (`patches/nfsmw/effects.cpp`, instructions
+quoted there). The title has no letterbox bars in its opening cutscene, so that row is gone.
+
+* Motion blur (`sub_82223D40`): off gives the blur no reach, as the title does when paused. Its strength follows the car's speed
+  and is the same at 60 fps and unlocked (0.0010 to 0.0011 at 30 m/s).
+* Depth of field (`sub_82224240`): off sends a focus range of 0. Compared in the opening cutscene at the same moments.
+* Bloom (`sub_82224380`): off sets `g_fBloomScale` to 0 for the final pass (4 by default). At 10 times the scale only the sky's
+  edge changed: the title keeps only what is brighter than 0.5 (its own constant at 0x82062DCC), so the glow is faint by day.
+  How strong it looks on a console was not compared.
+* Camera shake (`sub_823B6718`): in a crash the camera's matrix changes with the switch on and stays the same with it off.
+
+`--trace-draws` now lists eight textures and the pixel shader's first 16 constants.

@@ -47,11 +47,8 @@ namespace Port
         // cap the frame rate at background_fps (0 = no cap).
         bool pause_on_focus_loss = true;
         float background_fps = 30.0f;
-        // Effect toggles of the earlier port: head bob, the camera kick when the player is hurt,
-        // motion blur, bloom (the glow), depth of field, and the black bars of scripted scenes.
-        // On = the game's own behaviour. Read by patches/<game>/effects.cpp where the game has
-        // the effect (Big Bumpin': bloom, depth of field; Pocketbike Racer: bloom); the PC
-        // Settings page greys the others (pc_settings.cpp Unavailable).
+        // Effect toggles (patches/<game>/effects.cpp). On = the game's own behaviour. head_bob and
+        // letterbox are read from the file but have no use here: the title has neither.
         bool head_bob = true, camera_shake = true, motion_blur = true, bloom = true, depth_of_field = true, letterbox = true;
         // Photo Mode (runtime/kernel/photo_mode.h): F9, or a gamepad's Back + right stick click,
         // freezes the world for a free camera. Off: the keys do nothing.
