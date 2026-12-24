@@ -90,3 +90,31 @@ Limits:
 * Split screen and the career's cutscenes were not looked at in other shapes than 16:9.
 * An item that slides in from outside the screen appears once part of it is inside the 16:9 area.
 * The D3D12 debug layer at 21:9 reports only ID 989 (an older feature query). Not run with the Vulkan validation layer yet.
+
+## Fullscreen, HDR10 and variable refresh rate
+
+Checked on the owner's 3440x1440 display with Windows HDR on (RTX 5090), D3D12 and Vulkan: borderless fullscreen (`Borderless`,
+Alt+Enter, F11) at 3440x1440; HDR10 output (`HDR = on`, off by default) with paper white 240 nits (Windows' SDR brightness) and
+peak 400 nits (the display's). Captured frames decode to 402 nits at most, the same on both. With `VSync = off` frames are
+presented with tearing allowed, which is what G-Sync and FreeSync need; the display's own refresh rate cannot be read here.
+
+## PC Settings and Achievements in the title's menus
+
+What it does: Options (main menu and pause) and the pause menu have PC Settings and Achievements entries, with icons of the
+title's. The pages are drawn in the look of the title's lists. Controls is a page of PC Settings and lists the owner's controls
+by what they do. `PcSettingsInOptions` and `AchievementsInPauseMenu` turn the entries off.
+
+How (`patches/nfsmw/menu_entries.cpp`, instructions quoted there): `sub_822E00B8` adds an entry to a menu, and the hook adds the
+new ones after Controls (`sub_8223C300`) and after the pause menu's Options (`sub_82241AC8`). `sub_822BCE58` turns a label number
+into text and answers for the new labels. While a new entry is selected, the next press of A opens the page and is kept from
+the title (`Kernel::TakeNextAccept`): a screen that has seen A hides its icons and takes no more input.
+
+Verified (scripted runs at 3440x1440 and 1280x720): both entries open from both menus and the menus go on afterwards; every page
+seen; tabs, values and a key binding changed by mouse; a test unlock (`--test-achievement`) shows its pop-up in a race and is
+in `achievements.json`. Not verified: an unlock by the title itself, which needs a later career save.
+
+## Language
+
+`Language` (Effects page) now reaches the title: `sub_822BCBC8` loads a language's text and the title always asks for
+English first (`patches/nfsmw/language.cpp`). Ten languages are on the disc; German and Polish were looked at in the menus.
+Speech and movies are English.

@@ -43,7 +43,7 @@ resumes), Resume Career, Alias Manager's Create up to the name screen, and the f
 tutorial movie: 0 stubs. Reset car (Back) put the car back on the road, stopped. Left: career free roam and its D-pad
 actions, which need a later save.
 
-**Xbox Live entry** (`patches/nfsmw/live_menu_entry.cpp`, graphics.ini `HideLiveMenuEntries`, on): `sub_82237900` builds the
+**Xbox Live entry** (`patches/nfsmw/menu_entries.cpp`, graphics.ini `HideLiveMenuEntries`, on): `sub_82237900` builds the
 main menu and adds each entry with `sub_822E00B8`; the hook destroys the Xbox Live one instead. Verified: the other six
 close up, coming back from Options still selects Options, and `off` shows the entry again.
 

@@ -49,6 +49,7 @@
 
 #include <ppc_context.h>
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <iterator>
@@ -107,11 +108,22 @@ namespace
         if ((axis == 1 && fit.y >= 1.0f) || edge <= 0.0f)
             return;
         bool below = true, above = true;
+        float low = 0.0f, high = 0.0f;
         for (uint32_t i = 0; i < 4; i++)
         {
             const float v = ReadFloat(corners + 32 * i + 4 * axis);
             below = below && v <= -edge;
             above = above && v >= edge;
+            low = std::min(low, v);
+            high = std::max(high, v);
+        }
+        // The dimming behind a dialog, 1.3 times the title's screen: made to reach the picture's
+        // edges. The title screen's picture (1.1 times) keeps its shape.
+        if (low <= -1.25f * edge && high >= 1.25f * edge)
+        {
+            for (uint32_t i = 0; i < 4; i++)
+                Scale(corners + 32 * i + 4 * axis, 1.0f / (axis == 0 ? fit.x : fit.y));
+            return;
         }
         if (!below && !above)
             return;

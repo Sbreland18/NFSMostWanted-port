@@ -8,7 +8,7 @@ Dev PC, RTX 5090, D3D12, 1280x720. Details and commands: `phase3-playable.md`.
 | Split Screen, two gamepads or keyboard and gamepad | done; second mode is `KeyboardSeparate` | `runtime/input/host_input.cpp` |
 | Saves with rolling backups | done | `runtime/kernel/` |
 | Mods folder | done for in-memory bundles, archives and disc files | `patches/nfsmw/mods_archive.cpp` |
-| Xbox Live entry hidden | done; `HideLiveMenuEntries` | `patches/nfsmw/live_menu_entry.cpp` |
+| Xbox Live entry hidden | done; `HideLiveMenuEntries` | `patches/nfsmw/menu_entries.cpp` |
 | Six-channel sound, presets, mute on focus loss | done | `runtime/audio/` |
 | Movie sound and picture | in step (12 ms) | the title's own player |
 | Opening cutscene sound and picture | in step | `patches/nfsmw/cutscene_clock.cpp` |

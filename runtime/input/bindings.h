@@ -35,10 +35,10 @@ struct Bindings
     // Mouse movement on the right stick at all (MouseShift = off, the default): this game shifts
     // gears with the right stick, in automatic too, so a nudged mouse would change gear.
     bool mouse_shift = false;
-    // Gyro aim (GyroAim = on, the default) for gamepads with a gyroscope (DualSense, DualShock 4,
+    // Gyro aim (GyroAim = on) for gamepads with a gyroscope (DualSense, DualShock 4,
     // Switch Pro, Steam Deck): the controller's turn rate adds to the camera turn through the same
     // direct path as the mouse, GyroSensitivity degrees of camera per degree of controller.
-    bool gyro_aim = true;
+    bool gyro_aim = false;
     float gyro_sensitivity = 1.0f;
     // DualSense adaptive triggers (AdaptiveTriggers = on, the default): resistance on both
     // triggers, a vibrating trigger while the title rumbles the controller.
@@ -51,14 +51,6 @@ struct Bindings
     // On: the keyboard is player 1 alone and every gamepad moves up one, so that Split Screen can
     // be played with the keyboard and one gamepad.
     bool keyboard_separate = false;
-    // Sprint (LB, Left Shift; SprintMode = hold, the default, or toggle): the game sprints
-    // while LB is held. Toggle: a press keeps it held while the player moves (Kernel::
-    // SetSprintToggle, kernel_input.cpp).
-    bool sprint_toggle = false;
-    // Sneak King's RT (sneak in Free Play, run in Challenge; SneakMode = hold, the default, or
-    // toggle): the game sneaks while RT is held. Toggle: a press keeps RT held until the next
-    // press or Start (Kernel::SetSneakToggle, kernel_input.cpp).
-    bool sneak_toggle = false;
     // Controller prompts (ButtonPrompts): Auto follows the gamepad last used (a DualShock 4 or
     // DualSense shows the PlayStation symbols, any other the Xbox letters; the keyboard and
     // mouse change nothing); Xbox or PlayStation always shows that set.

@@ -234,7 +234,7 @@ namespace Kernel
             LOG_KERNEL(ERROR, "--record-input %s: cannot write the file", path);
             return false;
         }
-        g_record << "# Condemned2 input recording: user 0's pad (P) and direct-aim look turns (M)\n"
+        g_record << "# " NFSMW_GAME_TITLE " input recording: user 0's pad (P) and direct-aim look turns (M)\n"
                     "# P seconds buttons_hex left_trigger right_trigger LX LY RX RY\n"
                     "# M seconds yaw_degrees pitch_degrees\n";
         g_record.flush();
@@ -447,102 +447,11 @@ bool Kernel::DirectLookLive()
 
 namespace
 {
-    // Toggle sprint (Kernel::SetSprintToggle). LB is Condemned 2's sprint, held: measured in
-    // Rock Bottom's alley from a standstill, the camera moves about 240 units a second walking,
-    // 300 to 420 with LB held, and back to 240 when LB is only tapped (docs/phase5-rt.md,
-    // milestone 16). With the toggle on, a press of LB during play (the camera free,
-    // DirectLookLive) holds LB for the title until the left stick has rested in its dead zone
-    // for half a second, LB is pressed again, or the camera is taken (a menu, a prompt).
-    std::atomic<bool> g_sprint_toggle{false};
-    struct SprintLatch
-    {
-        bool latched = false, raw_was = false, swallow = false;
-        double centred_since = -1;
-    } g_sprint;
-    constexpr uint16_t kLeftShoulder = 0x0100;
-    constexpr int kLeftDeadZone = 7849; // XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE
-
-    void ApplySprintToggle(Kernel::PadState& pad, double now)
-    {
-        SprintLatch& s = g_sprint;
-        const bool raw = (pad.buttons & kLeftShoulder) != 0;
-        const bool pressed = raw && !s.raw_was;
-        s.raw_was = raw;
-        if (!g_sprint_toggle.load(std::memory_order_relaxed))
-        {
-            s.latched = s.swallow = false;
-            return;
-        }
-        const bool play = Kernel::DirectLookLive();
-        if (s.latched && (pressed || !play))
-        {
-            s.latched = false;
-            s.swallow = pressed; // that press ends the sprint: not sent until LB is let go
-        }
-        else if (!s.latched && pressed && play)
-        {
-            s.latched = true;
-            s.centred_since = -1;
-        }
-        if (s.latched)
-        {
-            const bool centred = std::abs(int(pad.thumb_lx)) < kLeftDeadZone && std::abs(int(pad.thumb_ly)) < kLeftDeadZone;
-            if (!centred)
-                s.centred_since = -1;
-            else if (s.centred_since < 0)
-                s.centred_since = now;
-            else if (now - s.centred_since >= 0.5)
-                s.latched = false;
-        }
-        if (s.swallow && !raw)
-            s.swallow = false;
-        if (s.latched)
-            pad.buttons |= kLeftShoulder;
-        else if (s.swallow)
-            pad.buttons &= uint16_t(~kLeftShoulder);
-    }
-
-    // Toggle sneak (Kernel::SetSneakToggle). Sneak King sneaks (Free Play) or runs (Challenge)
-    // while RT is held. With the toggle on, a press of RT holds it for the title until RT is
-    // pressed again (that press is not sent until RT is let go) or Start is pressed (a pause).
-    std::atomic<bool> g_sneak_toggle{false};
-    struct SneakLatch
-    {
-        bool latched = false, raw_was = false, swallow = false;
-    } g_sneak;
-    constexpr uint16_t kStart = 0x0010;
-    constexpr uint8_t kTriggerPressed = 30; // XINPUT_GAMEPAD_TRIGGER_THRESHOLD
-
-    void ApplySneakToggle(Kernel::PadState& pad)
-    {
-        SneakLatch& s = g_sneak;
-        const bool raw = pad.right_trigger > kTriggerPressed;
-        const bool pressed = raw && !s.raw_was;
-        s.raw_was = raw;
-        if (!g_sneak_toggle.load(std::memory_order_relaxed))
-        {
-            s.latched = s.swallow = false;
-            return;
-        }
-        if (s.latched && (pressed || (pad.buttons & kStart) != 0))
-        {
-            s.latched = false;
-            s.swallow = pressed;
-        }
-        else if (!s.latched && pressed && !s.swallow)
-            s.latched = true;
-        if (s.swallow && !raw)
-            s.swallow = false;
-        if (s.latched)
-            pad.right_trigger = 255;
-        else if (s.swallow)
-            pad.right_trigger = 0;
-    }
 
     // The pad of `user` (0-3) as the title sees it: the provider's, plus the script on user 0;
     // on users 1-3 the script's own pad where no real device is (the top of the file).
     // False if no device is connected for the user.
-    bool ReadPad(uint32_t user, Kernel::PadState& pad)
+    bool ReadPadAsPressed(uint32_t user, Kernel::PadState& pad)
     {
         pad = {};
         Kernel::InputProvider* provider = g_provider.load();
@@ -592,9 +501,29 @@ namespace
             g_record << text;
             g_record.flush();
         }
-        // After recording, so a recording holds the pad as it was and replays toggle the same.
-        ApplySprintToggle(pad, now);
-        ApplySneakToggle(pad);
+        return true;
+    }
+
+    // Kernel::TakeNextAccept.
+    std::atomic<void (*)()> g_accepted{nullptr};
+    std::atomic<double> g_accept_until{0};
+    std::atomic<bool> g_a_down[4], g_a_withheld[4];
+
+    bool ReadPad(uint32_t user, Kernel::PadState& pad)
+    {
+        if (!ReadPadAsPressed(user, pad))
+            return false;
+        constexpr uint16_t kA = 0x1000;
+        const bool down = (pad.buttons & kA) != 0, pressed = down && !g_a_down[user].exchange(down);
+        if (!down)
+            g_a_down[user] = g_a_withheld[user] = false;
+        else if (pressed && Seconds() < g_accept_until)
+        {
+            g_a_withheld[user] = true;
+            g_accepted.load()();
+        }
+        if (g_a_withheld[user]) // until it is let go
+            pad.buttons &= uint16_t(~kA);
         return true;
     }
 
@@ -602,6 +531,12 @@ namespace
     std::mutex g_packet_mutex;
     Kernel::PadState g_last_pad[4];
     uint32_t g_packet_number[4] = {};
+}
+
+void Kernel::TakeNextAccept(void (*accepted)())
+{
+    g_accepted = accepted;
+    g_accept_until = Seconds() + 0.25;
 }
 
 PPC_FUNC(__imp__XamInputGetState)
@@ -766,16 +701,4 @@ PPC_FUNC(__imp__XamInputGetKeystrokeEx)
         return;
     }
     ctx.r3.u64 = ERROR_EMPTY;
-}
-
-void Kernel::SetSprintToggle(bool on)
-{
-    if (g_sprint_toggle.exchange(on) != on)
-        LOG_KERNEL(INFO, "Sprint: %s (bindings.ini SprintMode)", on ? "toggle (a press of LB keeps it while moving)" : "hold");
-}
-
-void Kernel::SetSneakToggle(bool on)
-{
-    if (g_sneak_toggle.exchange(on) != on)
-        LOG_KERNEL(INFO, "Sneak: %s (bindings.ini SneakMode)", on ? "toggle (a press of RT keeps it until RT or Start)" : "hold");
 }

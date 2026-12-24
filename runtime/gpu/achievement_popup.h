@@ -1,14 +1,14 @@
 #pragma once
-// Achievement pop-up (CLAUDE.md §5.5 "Condemned-Themed Achievement Pop-Up System"): when an
+// Achievement pop-up: when an
 // achievement unlocks (runtime/kernel/achievements.h), a toast in the Xbox 360's manner, drawn
 // with the overlay's Dear ImGui context (perf_overlay.h):
 //   - the icon square fades and grows in (0.35 s), the panel opens out from it (0.4 s),
 //     stays (4.75 s), then closes back and fades (0.5 s); queued unlocks follow one another;
-//   - the achievement's icon from the title's XDBF (the SCU badge, drawn here, if it has
-//     none), "ACHIEVEMENT UNLOCKED", its title, its description and its Gamerscore;
-//   - the SCU look: weathered charcoal (#0D0F10 to #181B1D) with scanlines, film grain and a
-//     vignette, forensic cyan (#6FA3B0) and sodium-vapour amber (#C88A32) accents, a condensed
-//     industrial face for the heading and title and a monospace face for the details (the
+//   - the achievement's icon from the title's XDBF (a chequered flag, drawn here, if it
+//     has none), "ACHIEVEMENT UNLOCKED", its title, its description and its Gamerscore;
+//   - the look of the title's menus: a near-black panel hatched with diagonal stripes, white
+//     corner brackets and orange accents, a condensed face for the heading and title and a
+//     monospace face for the details (the
 //     system's Bahnschrift and Consolas on Windows, DejaVu Sans Condensed and Mono on Linux,
 //     Dear ImGui's own font if neither is there: no font is shipped);
 //   - sized from the window's height (1.0 at 1080 lines), so 1080p, 4K and ultrawide match;
@@ -68,10 +68,10 @@ private:
 };
 
 // The overlay's Achievements tab (runtime/kernel/achievement_list.h: F4 / Back + left stick
-// click): a case-file panel over the dimmed game with a tab strip ("ACHIEVEMENTS"), the
+// click): a panel over the dimmed game with the
 // earned count and Gamerscore, and one row per achievement in the title's order: icon (in
 // grey while locked), title, description (the locked text, or "Locked", until earned),
-// Gamerscore and the local date and time it was earned. The selected row is marked in cyan
+// Gamerscore and the local date and time it was earned. The selected row is marked in orange
 // and kept in view. Uses the pop-up's icons and fonts.
 class AchievementList final : public OverlayPanel
 {

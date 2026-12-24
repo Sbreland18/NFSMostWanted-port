@@ -2397,8 +2397,8 @@ namespace
             }
 
             VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-            app.pApplicationName = "Condemned 2";
-            app.pEngineName = "Condemned 2 port";
+            app.pApplicationName = NFSMW_GAME_TITLE;
+            app.pEngineName = NFSMW_GAME_TITLE " PC port";
             app.apiVersion = api_version;
             VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
             ci.pApplicationInfo = &app;

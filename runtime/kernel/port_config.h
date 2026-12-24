@@ -77,7 +77,7 @@ namespace Port
         // leaves the PC). graphics.ini SystemLinkOffline; on by default (the owner's choice).
         bool system_link_offline = true;
         // Hide the main menu's Xbox Live entry (Phase 3; patches/nfsmw/
-        // live_menu_entry.cpp). graphics.ini HideLiveMenuEntries, on by default (CLAUDE.md
+        // menu_entries.cpp). graphics.ini HideLiveMenuEntries, on by default (CLAUDE.md
         // "Clean Multiplayer Menu").
         bool hide_live_menu_entries = true;
         // The console language the title is told (graphics.ini Language; XGetLanguage and

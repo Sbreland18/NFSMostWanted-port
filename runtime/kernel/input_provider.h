@@ -54,15 +54,10 @@ namespace Kernel
     void NoteDirectLook(bool camera_free);
     bool DirectLookLive();
 
-    // Toggle sprint (bindings.ini SprintMode = toggle): on user 0, a press of LB (the game's
-    // sprint, a hold) keeps it held while the player moves, as the title sees the pad. Set by
-    // the input layer whenever its bindings change.
-    void SetSprintToggle(bool on);
-
-    // Toggle sneak (bindings.ini SneakMode = toggle; Sneak King's RT, a hold): on user 0, a press
-    // of RT keeps it held, as the title sees the pad, until RT or Start is pressed again. Set by
-    // the input layer whenever its bindings change.
-    void SetSneakToggle(bool on);
+    // A menu entry of the port's own is selected in one of the title's menus: for the next quarter
+    // second, a press of A on any pad calls `accepted` (on the title's thread that reads the pad)
+    // instead of reaching the title. Called every frame while the entry is selected.
+    void TakeNextAccept(void (*accepted)());
 
     // Install before the title starts; the provider must outlive the guest.
     void SetInputProvider(InputProvider* provider);

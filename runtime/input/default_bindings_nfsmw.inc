@@ -41,12 +41,9 @@ MenuBack = Escape
 # up or down shifts gear (full deflection at 1500 / MouseSensitivity counts per second).
 MouseShift = off
 MouseSensitivity = 1.0
+# Photo Mode: mouse up looks down.
 InvertY = false
 
-# Gamepads with a gyroscope (DualSense, DualShock 4, Switch Pro, Steam Deck): turning the
-# controller moves the camera, GyroSensitivity degrees per degree. InvertY applies too.
-GyroAim = on
-GyroSensitivity = 1.0
 # DualSense adaptive triggers: resistance on both triggers, and a vibrating trigger while the
 # game rumbles the controller.
 AdaptiveTriggers = on

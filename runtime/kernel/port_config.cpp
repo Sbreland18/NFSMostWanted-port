@@ -39,8 +39,7 @@ namespace Port
 # in the game: Options > PC Settings (saved here).
 
 # on: the game draws and presents frames as fast as it can (or up to FrameRateLimit) instead of
-# at its Xbox 360 pacing (30 fps in Big Bumpin' and Sneak King, the display's 60 Hz vertical
-# blank in Pocketbike Racer). The games step by measured time, so they play at the same speed.
+# at its Xbox 360 pacing (30 fps). The game steps by measured time, so it plays at the same speed.
 UnlockFrameRate = on
 
 # Frame-rate cap with UnlockFrameRate = on (0 = none).
@@ -50,8 +49,7 @@ FrameRateLimit = 0
 # G-Sync or FreeSync).
 VSync = on
 
-# Graphics API: d3d12, or vulkan (Phase 6, in progress: docs/phase6-vulkan.md; until it is done
-# the game falls back to d3d12, logged). Applied at the next start.
+# Graphics API: d3d12 or vulkan. Applied at the next start.
 Backend = d3d12
 
 # Picture aspect ratio: auto (the desktop display's), 16:9, 16:10, 21:9, 32:9 or W:H. Wider than
@@ -68,7 +66,7 @@ RenderResolution = auto
 # picture is SDR; PaperWhite sets how bright its white is (nits; auto = Windows' "SDR content
 # brightness", so the game matches the desktop), and PeakBrightness how far the brightest
 # highlights are expanded (nits; auto = the display's reported peak, at most 4x PaperWhite).
-# Off by default: turn it on with Windows HDR on (verified on Condemned 2, Phase 4 milestone 7).
+# Off by default: turn it on with Windows HDR on.
 HDR = off
 PaperWhite = auto
 PeakBrightness = auto
@@ -84,10 +82,8 @@ Borderless = off
 PauseOnFocusLoss = on
 BackgroundFrameRate = 30
 
-# Effects (off removes them; on is the game's own look), applied at the next start: the head
-# bob while moving, the camera kick when the player is hurt, motion blur, the glow around bright
-# lights, depth of field, and the black bars of scripted scenes.
-HeadBob = on
+# Effects (off removes them; on is the game's own look), applied at the next start: the
+# camera's shake on hits and crashes, motion blur, the glow around bright lights, depth of field, and the black bars of scripted scenes.
 CameraShake = on
 MotionBlur = on
 Bloom = on
@@ -115,20 +111,16 @@ AchievementSound = on
 # (display, graphics, effects, audio, controls with key bindings, achievements), saved to this
 # file, bindings.ini and audio.ini; F10 or Back+Start open them too. off: the original menus.
 PcSettingsInOptions = on
-# An Achievements entry in the pause menu (Start), in the row the game keeps for PCs: it opens the
+# An Achievements entry in the pause menu (Start), under Options: it opens the
 # achievement list; closing the list returns to the menu. off: the pause menu as on the Xbox 360.
 AchievementsInPauseMenu = on
 
-# System Link without a network: on gives the game a virtual LAN inside this program, so a
-# System Link match can be hosted alone; nothing is sent outside the PC. off: no network
-# (System Link reports "No network connection found."). Xbox LIVE is never available.
-SystemLinkOffline = on
 # Hide the main menu's Xbox Live entry, which can only say that Xbox Live is not available.
 # off: the main menu as on the Xbox 360. Next start.
 HideLiveMenuEntries = on
 
-# The game's language: english, french, italian or spanish (the text, menus and subtitles of
-# the disc's string tables). Applies at the next start.
+# The language of the game's text: english, french, german, italian, spanish, dutch, swedish, danish,
+# polish or finnish (speech and movies are English). Applies at the next start.
 Language = english
 
 # Ray-traced shadows (GPUs with DirectX Raytracing 1.1): the lights' shadows are traced
@@ -159,7 +151,7 @@ RtNrd = on
 # hard shadows, as the game's own.
 RtSoftShadows = on
 RtLightRadius = 2
-# For RtShadows in Big Bumpin', Sneak King and Pocketbike Racer: how much of a surface's light the
+# For RtShadows: how much of a surface's light the
 # sun's shadow takes away, 10-100 (percent). auto: the sun's share of the light in the game's own
 # lighting constants (sun against ambient), a weak moon at night.
 RtSunShadowStrength = auto
@@ -191,13 +183,12 @@ RtBounces = 3
 # Applied at the next start.
 AgilitySdk = on
 
-# Element mask buffers: each frame, the picture before the HUD is drawn, a mask of the HUD and
-# a mask of the first-person arms and weapon, handed to the upscaler's frame generation and to
-# the DLSS 5 slot below. on / off.
+# Element mask buffers: each frame, the picture before the HUD is drawn and a mask of the HUD,
+# handed to the upscaler's frame generation and to the DLSS 5 slot below. on / off.
 MaskBuffers = off
 
 # DXR 1.2 (ray tracing tier 1.2 GPUs and drivers): OpacityMicromaps bakes the alpha-tested
-# geometry's opacity (the fence, the litter) so the GPU skips the texture test where a triangle
+# geometry's opacity (fences, foliage) so the GPU skips the texture test where a triangle
 # is wholly solid or wholly clear; RtSer runs the path tracer's bounces with Shader Execution
 # Reordering (the GPU regroups its threads by what they hit, where the GPU can). on / off,
 # applied at the next start.
@@ -253,11 +244,7 @@ FrameGeneration = off
 # Colours that are hard to tell apart with that deficiency are shifted towards ones that are not.
 ColorFilter = off
 
-# Subtitle text size: normal (the game's), large (125%) or extra_large (150%). Shows from the
-# next subtitle.
-SubtitleSize = normal
-
-# Settings preset: auto (from the GPU, at every start: docs/phase5-notes.md "Graphics presets"),
+# Settings preset: auto (from the GPU, at every start),
 # ultra, high, medium, low, steam_deck or custom. auto and the four levels set the upscaler, the
 # dynamic resolution and the ray-traced effects for this GPU; changing one of those settings
 # afterwards makes the preset custom. Choosing steam_deck in the game (PC Settings > Graphics)
@@ -268,7 +255,7 @@ SubtitleSize = normal
 # PerformanceOverlay = off. Each can still be changed afterwards. On the Deck's 16:10 screen
 # AspectRatio = auto gives a 1280x800 picture with the same width of view (above).
 # custom by default: auto and the levels turn ray-traced effects on, which stay off by default
-# (CLAUDE.md §2) until Condemned 2's scene and light capture are re-derived (Phase 5).
+# until this game's scene and lights are captured.
 Preset = custom
 )";
 
@@ -685,12 +672,16 @@ Preset = custom
                     ok = true;
                     if (Is(value, "english"))
                         c.language = 1;
+                    else if (Is(value, "german"))
+                        c.language = 3;
                     else if (Is(value, "french"))
                         c.language = 4;
                     else if (Is(value, "spanish"))
                         c.language = 5;
                     else if (Is(value, "italian"))
                         c.language = 6;
+                    else if (Is(value, "dutch") || Is(value, "swedish") || Is(value, "danish") || Is(value, "polish") || Is(value, "finnish"))
+                        c.language = 1; // the console of 2005 had none of these: the title's text only
                     else
                         ok = false;
                 }

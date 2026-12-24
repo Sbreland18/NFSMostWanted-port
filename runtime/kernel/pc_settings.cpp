@@ -72,37 +72,17 @@ namespace
     // this game. The buttons the manual does not describe keep their pad name.
     std::vector<std::pair<const char*, const char*>> Bindings()
     {
-        const std::string game = NFSMW_GAME_ID;
-        if (game == "pocketbikeracer")
+        // The owner's control list (Control Type 1), as in default_bindings_nfsmw.inc.
+        if (std::string(NFSMW_GAME_ID) == "nfsmw")
             return {{"Accelerate", "RightTrigger"}, {"Brake, reverse", "LeftTrigger"}, {"Steer left", "MoveLeft"},
-                    {"Steer right", "MoveRight"}, {"Lean forward", "MoveForward"}, {"Lean back", "MoveBack"},
-                    {"Half steering", "Walk"}, {"Powerslide", "A"}, {"Boost", "B"}, {"Use gadget", "X"},
-                    {"Taunt", "Y"}, {"Previous gadget", "LB"}, {"Next gadget", "RB"}, {"Camera, menu up", "DpadUp"},
-                    {"Camera, menu down", "DpadDown"}, {"Look left, menu left", "DpadLeft"},
-                    {"Look right, menu right", "DpadRight"}, {"Pause", "Start"}, {"Back button", "Back"},
-                    {"Left stick click", "LeftStickClick"}, {"Right stick click", "RightStickClick"},
-                    {"Look up", "LookUp"}, {"Look down", "LookDown"}, {"Look left", "LookLeft"},
-                    {"Look right", "LookRight"}, {"Menu back", "MenuBack"}};
-        if (game == "sneakking")
-            return {{"Move forward", "MoveForward"}, {"Move back", "MoveBack"}, {"Move left", "MoveLeft"},
-                    {"Move right", "MoveRight"}, {"Walk", "Walk"}, {"Surprise, flourish, accept", "A"},
-                    {"Hide, special action", "Y"}, {"Sneak (Free Play), run (Challenge)", "RightTrigger"},
-                    {"First-person view", "LeftStickClick"}, {"Camera zoom", "RightStickClick"}, {"Pause menu", "Start"},
-                    {"B button (menu back)", "B"}, {"X button", "X"}, {"Back button", "Back"},
-                    {"Left trigger", "LeftTrigger"}, {"Left bumper", "LB"}, {"Right bumper", "RB"},
-                    {"D-pad up", "DpadUp"}, {"D-pad down", "DpadDown"}, {"D-pad left", "DpadLeft"},
-                    {"D-pad right", "DpadRight"}, {"Camera up", "LookUp"}, {"Camera down", "LookDown"},
-                    {"Camera left", "LookLeft"}, {"Camera right", "LookRight"}, {"Menu back", "MenuBack"}};
-        if (game == "bigbumpin")
-            return {{"Steer forward", "MoveForward"}, {"Steer back", "MoveBack"}, {"Steer left", "MoveLeft"},
-                    {"Steer right", "MoveRight"}, {"Half steering", "Walk"}, {"Accelerate, boost", "A"},
-                    {"Horn, taunt", "B"}, {"Pause", "Start"}, {"X button", "X"}, {"Y button", "Y"},
-                    {"Left bumper", "LB"}, {"Right bumper", "RB"}, {"Left trigger", "LeftTrigger"},
-                    {"Right trigger", "RightTrigger"}, {"Back button", "Back"}, {"Left stick click", "LeftStickClick"},
-                    {"Right stick click", "RightStickClick"}, {"D-pad up", "DpadUp"}, {"D-pad down", "DpadDown"},
-                    {"D-pad left", "DpadLeft"}, {"D-pad right", "DpadRight"}, {"Camera up", "LookUp"},
-                    {"Camera down", "LookDown"}, {"Camera left", "LookLeft"}, {"Camera right", "LookRight"},
-                    {"Menu back", "MenuBack"}};
+                    {"Steer right", "MoveRight"}, {"Handbrake, select", "A"}, {"Nitrous, back", "B"}, {"Speedbreaker", "X"},
+                    {"Shift up", "LookUp"}, {"Shift down", "LookDown"}, {"Change camera", "RB"}, {"Look behind", "LB"},
+                    {"Look behind, stats, sell", "Y"}, {"Reset car", "Back"}, {"Pause", "Start"},
+                    {"Enter event or shop, menu up", "DpadUp"}, {"Blacklist, menu down", "DpadDown"},
+                    {"World map, menu left", "DpadLeft"}, {"Messages, menu right", "DpadRight"},
+                    {"Change song", "LeftStickClick"}, {"Right stick click", "RightStickClick"}, {"Menu up", "MoveForward"},
+                    {"Menu down", "MoveBack"}, {"Half steering", "Walk"}, {"Right stick left", "LookLeft"},
+                    {"Right stick right", "LookRight"}, {"Menu back", "MenuBack"}};
         return {{"A button", "A"}, {"B button", "B"}, {"X button", "X"}, {"Y button", "Y"}, {"Left bumper", "LB"},
                 {"Right bumper", "RB"}, {"Left trigger", "LeftTrigger"}, {"Right trigger", "RightTrigger"},
                 {"Start", "Start"}, {"Back button", "Back"}, {"Left stick click", "LeftStickClick"},
@@ -124,6 +104,10 @@ namespace
                               "Wider than 16:9 shows more to the sides; 16:10 shows more above and below. Menus and the HUD stay "
                               "in the centred 16:9 area.",
                               true},
+                             {"Resolution", "RenderResolution", Store::Graphics,
+                              {{"Match the display", "auto"}, {"720", "720"}, {"900", "900"}, {"1080", "1080"}, {"1440", "1440"},
+                               {"1600", "1600"}, {"2160 (4K)", "2160"}, {"2880", "2880"}, {"4320 (8K)", "4320"}},
+                              "Lines the game is drawn at; the width follows from the aspect ratio. The Xbox 360 draws 720.", true},
                              {"Borderless fullscreen", "Borderless", Store::Graphics, kOnOff,
                               "Fill the screen without a window frame. Alt+Enter or F11 also switches."},
                              {"VSync", "VSync", Store::Graphics, kOnOff,
@@ -259,7 +243,6 @@ namespace
                          }});
             p.push_back({"Effects",
                          {
-                             {"Head bob", "HeadBob", Store::Graphics, kOnOff, "The camera's bob while moving.", true},
                              {"Camera shake", "CameraShake", Store::Graphics, kOnOff, "The camera's shake on hits and crashes.", true},
                              {"Motion blur", "MotionBlur", Store::Graphics, kOnOff, "The blur of fast camera movement.", true},
                              {"Bloom", "Bloom", Store::Graphics, kOnOff, "The glow around bright lights.", true},
@@ -269,18 +252,13 @@ namespace
                              {"Colour filter", "ColorFilter", Store::Graphics,
                               {{"Off", "off"}, {"Protanopia", "protanopia"}, {"Deuteranopia", "deuteranopia"}, {"Tritanopia", "tritanopia"}},
                               "Shifts colours that are hard to tell apart with a colour vision deficiency."},
-                             {"Subtitle size", "SubtitleSize", Store::Graphics,
-                              {{"Normal", "normal"}, {"Large", "large"}, {"Extra large", "extra_large"}},
-                              "The size of subtitle text. Shows from the next line."},
                              {"Language", "Language", Store::Graphics,
-                              {{"English", "english"}, {"French", "french"}, {"Italian", "italian"}, {"Spanish", "spanish"}},
-                              "The language of the game's text, menus and subtitles.", true},
+                              {{"English", "english"}, {"Français", "french"}, {"Deutsch", "german"}, {"Italiano", "italian"}, {"Español", "spanish"},
+                               {"Nederlands", "dutch"}, {"Svenska", "swedish"}, {"Dansk", "danish"}, {"Polski", "polish"}, {"Suomi", "finnish"}},
+                              "The language of the game's text. Speech and movies stay in English.", true},
                              {"Photo Mode", "PhotoMode", Store::Graphics, kOnOff,
                               "F9, or Back + right stick click, freezes the game and frees the camera."},
-                             {"Network and menus", "", Store::Header, {}, ""},
-                             {"System Link without a network", "SystemLinkOffline", Store::Graphics, kOnOff,
-                              "A virtual LAN inside the game, so a System Link match can be hosted alone. Nothing leaves the PC.",
-                              true},
+                             {"Menus", "", Store::Header, {}, ""},
                              {"Hide the Xbox Live menu entry", "HideLiveMenuEntries", Store::Graphics, kOnOff,
                               "Removes the main menu's Xbox Live entry, which can only say that Xbox Live is not available.", true},
                          }});
@@ -304,15 +282,7 @@ namespace
                                {{"0.25", "0.25"}, {"0.5", "0.5"}, {"0.75", "0.75"}, {"1", "1"}, {"1.25", "1.25"}, {"1.5", "1.5"},
                                 {"2", "2"}, {"2.5", "2.5"}, {"3", "3"}, {"4", "4"}},
                                "How little mouse movement shifts gear."},
-                              {"Invert look", "InvertY", Store::Owned, kOnOff, "Mouse up looks down."},
-                              {"Sneak (RT)", "SneakMode", Store::Owned, {{"Hold", "hold"}, {"Toggle", "toggle"}},
-                               "Hold: sneak (Free Play) or run (Challenge) while RT is held. Toggle: a press keeps it "
-                               "until RT or Start is pressed again."},
-                              {"Gyro aim", "GyroAim", Store::Owned, kOnOff,
-                               "Turn the camera by turning a controller with a gyroscope (DualSense, Steam Deck)."},
-                              {"Gyro sensitivity", "GyroSensitivity", Store::Owned,
-                               {{"0.5", "0.5"}, {"0.75", "0.75"}, {"1", "1"}, {"1.5", "1.5"}, {"2", "2"}, {"3", "3"}},
-                               "Degrees of camera per degree of controller."},
+                              {"Invert look", "InvertY", Store::Owned, kOnOff, "Photo Mode: mouse up looks down."},
                               {"Adaptive triggers", "AdaptiveTriggers", Store::Owned, kOnOff, "DualSense trigger resistance."},
                               {"Button prompts", "ButtonPrompts", Store::Owned,
                                {{"Automatic", "auto"}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}},
@@ -321,8 +291,7 @@ namespace
                                "On: the keyboard is player 1 and the first controller is player 2. Off: both are player 1."},
                               {"Keyboard and mouse", "", Store::Header, {}, ""},
                           }};
-            // Every control of bindings.ini, with what it does in this game (its manual, and the
-            // default bindings.ini's notes: runtime/input/default_bindings_<disc>.inc).
+            // Every control of bindings.ini, with what it does in this game.
             for (const auto& [label, key] : Bindings())
                 controls.rows.push_back({label, key, Store::Binding, {},
                                          "Enter or A: press the new key or mouse button. Backspace or X: unbind. Left / Right: "
@@ -358,8 +327,6 @@ namespace
     // renderer, SetCapsReason), or a parent setting that is off.
     std::string Unavailable(const RowDef& row)
     {
-        if (std::string(row.key) == "SneakMode" && std::string(NFSMW_GAME_ID) != "sneakking")
-            return "Sneak King only: this game has no sneak.";
         if (row.store != Store::Graphics)
             return "";
         if (g_caps_reason)
@@ -411,20 +378,7 @@ namespace
             return "Needs Static geometry cache on.";
         if ((k == "RtNrcRadiance" || k == "RtNrcFeatureSize") && (!On("RtNrc") || !pt))
             return "Needs Path tracing and Neural Radiance Cache on.";
-        if (k == "SystemLinkOffline" && std::string(NFSMW_GAME_ID) == "nfsmw")
-            return "This game has no System Link mode.";
-        // Effects of the earlier port that this game's patches read (patches/<game>/effects.cpp),
-        // ones the game does not have, and the rest: shown, not offered.
-        const std::string game = NFSMW_GAME_ID;
-        if ((game == "bigbumpin" && (k == "Bloom" || k == "DepthOfField")) || (game == "pocketbikeracer" && k == "Bloom"))
-            return "";
-        if (game == "sneakking" && (k == "Bloom" || k == "DepthOfField"))
-            return "Sneak King does not use this effect: its glow and blur passes never run.";
-        if (game == "pocketbikeracer" && k == "DepthOfField")
-            return "Pocketbike Racer has no depth-of-field effect.";
-        if (k == "SubtitleSize")
-            return "This game shows no subtitles.";
-        for (const char* unhooked : {"HeadBob", "CameraShake", "MotionBlur", "Bloom", "DepthOfField", "Letterbox", "SubtitleSize"})
+        for (const char* unhooked : {"CameraShake", "MotionBlur", "Bloom", "DepthOfField", "Letterbox"})
             if (k == unhooked)
                 return "Not hooked in this game yet: the setting has no effect.";
         return "";
@@ -735,11 +689,7 @@ namespace Port::PcSettings
         v.slot = g_slot;
         v.capturing = g_capturing;
         v.status = g_status;
-#ifdef NFSMW_GAME_TITLE
         v.title = NFSMW_GAME_TITLE;
-#else
-        v.title = "BurgerKing";
-#endif
         for (char& c : v.title)
             c = char(toupper(static_cast<unsigned char>(c)));
         v.title += " // PC PORT";
