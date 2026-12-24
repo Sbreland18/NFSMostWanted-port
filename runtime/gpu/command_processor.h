@@ -215,6 +215,7 @@ private:
             uint64_t sampled = 0;        // SampledHash of them (4 runs)
             uint64_t checked_frame = ~0ull, full_frame = 0;
             bool uploaded = false, dynamic = false; // dynamic: seen to change, checked on every use
+            uint8_t steady = 0; // frames a small draw's chunk was hashed in full at every use without a change
         };
         std::unique_ptr<Rhi::Buffer> buffer;
         std::vector<Chunk> chunks;
@@ -289,6 +290,7 @@ private:
     // kFullCheckFrames late. Those frames are counted by m_check_clock, 60 a second at most, so that
     // an unlocked frame rate does not check more often.
     static constexpr uint64_t kFullCheckFrames = 30;
+    static constexpr uint8_t kSteadyFrames = 120; // Chunk::steady: then checked as a large draw's chunk
     static constexpr uint32_t kWritebackMaxSize = 512;   // resolves up to 512x512 are written to guest memory
     static constexpr size_t kWritebackMaxPending = 8;     // reads in flight
     static constexpr uint32_t kWritebackAlways = 64;      // resolves up to 64x64 are read whatever is in flight

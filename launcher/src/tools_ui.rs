@@ -115,7 +115,8 @@ pub fn reorder(rows: &mut Vec<(String, bool)>, i: usize, delta: i32) {
 
 fn refresh_settings(app: &AppWindow, root: &Path) {
     let config = profile(root).join("config");
-    let rows: Vec<SettingRow> = settings::SETTINGS
+    let settings = settings::rows();
+    let rows: Vec<SettingRow> = settings
         .iter()
         .enumerate()
         .map(|(i, s)| {
@@ -134,7 +135,7 @@ fn refresh_settings(app: &AppWindow, root: &Path) {
             };
             SettingRow {
                 group: s.group.into(),
-                first: i == 0 || settings::SETTINGS[i - 1].group != s.group,
+                first: i == 0 || settings[i - 1].group != s.group,
                 label: s.label.into(),
                 options: ModelRc::new(VecModel::from(options)),
                 index,
@@ -381,7 +382,7 @@ pub fn install(app: &AppWindow, root: PathBuf, options: Options) {
     let (weak, r) = (app.as_weak(), root.clone());
     app.on_set_setting(move |i, value| {
         let Some(app) = weak.upgrade() else { return };
-        let Some(s) = settings::SETTINGS.get(i as usize) else { return };
+        let Some(s) = settings::rows().get(i as usize).copied() else { return };
         app.set_settings_status(match settings::write(&profile(&r).join("config"), s, settings::option_of(s, &value)) {
             Ok(()) => format!("{}: {value}. Used from the game's next start.", s.label).into(),
             Err(e) => format!("{}: {e}", s.label).into(),

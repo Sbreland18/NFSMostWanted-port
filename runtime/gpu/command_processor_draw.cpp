@@ -428,18 +428,21 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
     // A draw that reads one or two small chunks (screen-space quads and rects) always hashes
     // them in full: titles rewrite such vertices between draws of one frame in a place whose
     // first contents each frame are the same, so the chunk never looked dynamic and later draws
-    // reused the first draw's vertices (BlitzWare's band clears and movie composites).
+    // reused the first draw's vertices (BlitzWare's band clears and movie composites). A chunk
+    // that stayed the same through kSteadyFrames frames of that is a mesh, and is checked as
+    // any other: small meshes were 27 MB of hashing a frame in this title's opening cutscene.
     const bool small_draw = last - std::min(first, last) < 2;
     for (uint32_t c = first; c <= last; c++)
     {
         GuestBuffer::Chunk& k = e.chunks[c];
         const ChunkSource src = source(c);
-        const bool always = small_draw && src.bytes <= 4096;
+        const bool always = small_draw && src.bytes <= 4096 && k.steady < kSteadyFrames;
         if (k.uploaded && !k.dynamic && k.checked_frame == m_frames && !always)
         {
             flush();
             continue;
         }
+        const bool first_use = k.checked_frame != m_frames;
         k.checked_frame = m_frames;
         // A chunk never seen to change: sampled hash each frame, full hash every
         // kFullCheckFrames frames (as guest textures).
@@ -461,12 +464,15 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
         {
             if (!always)
                 k.sampled = sampled;
+            else if (first_use && !k.dynamic)
+                k.steady++;
             flush();
             continue;
         }
         k.sampled = always ? SampledHash(src.data, src.bytes, 4) : sampled;
         k.dynamic |= k.uploaded;
         k.uploaded = true;
+        k.steady = 0;
         k.hash = hash;
         bytes.clear();
         build(c, bytes);

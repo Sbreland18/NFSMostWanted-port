@@ -78,6 +78,16 @@ fn grain_tile() -> Image {
 }
 
 /// Writes a snapshot as a 32-bit BMP (no image crate needed).
+/// The system's own fixed-width font where Consolas is not one of its fonts (fontconfig's choice).
+fn mono_font() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", "monospace"]).output().ok();
+    let name = out.filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()).unwrap_or_default();
+    Some(if name.trim().is_empty() { "DejaVu Sans Mono".into() } else { name.trim().to_string() })
+}
+
 fn write_bmp(path: &str, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
     let size = 54 + rgba.len() as u32;
     let mut out = Vec::with_capacity(size as usize);
@@ -178,6 +188,9 @@ fn main() -> Result<(), slint::PlatformError> {
     // The look: launcher.ini ReducedMotion / HighContrast / Daylight (--high-contrast forces it on).
     let theme = app.global::<Theme>();
     let ini_on = |key: &str| setup::read_setting(&layout.root, key).is_some_and(|v| v.eq_ignore_ascii_case("on"));
+    if let Some(mono) = mono_font() {
+        theme.set_mono(mono.into());
+    }
     theme.set_reduced_motion(ini_on("ReducedMotion"));
     theme.set_light(ini_on("Daylight"));
     if ini_on("HighContrast") {
@@ -193,7 +206,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // UI sounds: on unless launcher.ini says UiSounds = off.
     let sounds_on = setup::read_setting(&layout.root, "UiSounds").is_none_or(|v| !v.eq_ignore_ascii_case("off"));
     sounds::set_enabled(sounds_on);
-    app.set_ui_sounds(sounds_on);
+    app.set_ui_sounds(sounds_on && sounds::AVAILABLE);
+    app.set_sounds_available(sounds::AVAILABLE);
     let root = layout.root.clone();
     app.on_ui_sounds_changed(move |on| {
         sounds::set_enabled(on);
@@ -315,6 +329,10 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // --size 900x600: the window's size for a picture, in the units of ui/app.slint.
+    if let Some((w, h)) = arg_value("--size").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))) {
+        app.window().set_size(slint::LogicalSize::new(w, h));
+    }
     let snapshot_timer = Timer::default();
     if let Some(path) = arg_value("--snapshot") {
         let weak = app.as_weak();

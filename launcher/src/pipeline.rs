@@ -142,7 +142,7 @@ pub fn find_tools(source: &Path) -> Tools {
     let mut tools = Tools::default();
     if !cfg!(windows) {
         // Linux (and the Steam Deck): clang / clang++ 18+, CMake, Ninja and Python 3 from the
-        // system's packages (docs/phase6-linux.md lists them), found on PATH.
+        // system's packages (docs/phase7-launcher.md, Linux packages), found on PATH.
         tools.env = std::env::vars().collect();
         tools.clang_cl = find_on_path(&tools.env, "clang++");
         tools.cmake = find_on_path(&tools.env, "cmake");
@@ -150,6 +150,13 @@ pub fn find_tools(source: &Path) -> Tools {
         tools.python = find_on_path(&tools.env, "python3");
         if tools.clang_cl.is_none() || find_on_path(&tools.env, "clang").is_none() {
             tools.problems.push("clang and clang++ (18 or newer) were not found: install them with your system's packages".into());
+        }
+        // SDL needs the headers of X11 or Wayland to make a window.
+        let have = |packages: &[&str]| Command::new("pkg-config").arg("--exists").args(packages).status().is_ok_and(|s| s.success());
+        if find_on_path(&tools.env, "pkg-config").is_none() {
+            tools.problems.push("pkg-config was not found: install it with your system's packages".into());
+        } else if !have(&["x11", "xext"]) && !have(&["wayland-client", "xkbcommon"]) {
+            tools.problems.push("the development packages of X11 or Wayland were not found (docs/phase7-launcher.md, Linux packages)".into());
         }
         check_common(source, &mut tools);
         return tools;
@@ -217,10 +224,30 @@ fn compilers() -> [&'static str; 2] {
     if cfg!(windows) { ["-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"] } else { ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"] }
 }
 
+/// The first version number in a program's `--version` text, e.g. (18, 1).
+fn version_in(text: &str) -> Option<(u32, u32)> {
+    text.split(|c: char| c.is_whitespace() || c == '-').find_map(|word| {
+        let mut n = word.split('.').map(|p| p.parse::<u32>().ok());
+        Some((n.next()??, n.next()??))
+    })
+}
+
+fn version_of(tool: &Path) -> Option<(u32, u32)> {
+    let out = Command::new(tool).arg("--version").output().ok()?;
+    version_in(&String::from_utf8_lossy(&out.stdout))
+}
+
 /// The checks every OS shares: CMake, Ninja, Python 3 and the source tree's submodules.
 fn check_common(source: &Path, tools: &mut Tools) {
     if tools.cmake.is_none() {
-        tools.problems.push("CMake (3.20 or newer) was not found".into());
+        tools.problems.push("CMake (3.25 or newer) was not found".into());
+    }
+    for (tool, name, needed) in [(&tools.cmake, "CMake", (3, 25)), (&tools.clang_cl, "clang", (18, 0))] {
+        if let Some(found) = tool.as_deref().and_then(version_of) {
+            if found < needed {
+                tools.problems.push(format!("{name} {}.{} is too old: {}.{} or newer is needed", found.0, found.1, needed.0, needed.1));
+            }
+        }
     }
     if tools.ninja.is_none() {
         tools.problems.push("Ninja was not found".into());
@@ -484,6 +511,7 @@ pub fn build(paths: &Paths, copy: &Candidate, report: &mut dyn Report, cancel: A
         if !paths.xex_unpack().is_file() {
             tools.problems.push(format!("the source tree has no {}", paths.xex_unpack().display()));
         }
+        // A drive whose free space can't be read is not refused; the copy would fail with its own message.
         let free = crate::diag::free_space(&paths.work).unwrap_or(u64::MAX);
         let need = if paths.xex().is_file() { REBUILD_SPACE } else { BUILD_SPACE };
         if free < need && !paths.game_exe().is_file() {
@@ -675,6 +703,15 @@ mod tests {
         let original = fs::read_to_string(source.join("tools").join("nfsmw").join("config.toml")).unwrap();
         assert_eq!(text.lines().count(), original.lines().count());
         assert!(!paths.built());
+    }
+
+    #[test]
+    fn versions() {
+        assert_eq!(version_in("cmake version 3.28.3\n"), Some((3, 28)));
+        assert_eq!(version_in("Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64"), Some((18, 1)));
+        assert_eq!(version_in("cmake version 4.1.0-rc2"), Some((4, 1)));
+        assert_eq!(version_in("no number"), None);
+        assert!(crate::diag::free_space(&std::env::temp_dir().join("not").join("here")).is_some_and(|b| b > 0));
     }
 
     #[test]

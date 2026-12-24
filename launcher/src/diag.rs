@@ -369,7 +369,16 @@ mod platform {
     pub fn pads() -> Vec<Pad> {
         Vec::new()
     }
-    pub fn free_space(_: &std::path::Path) -> Option<u64> {
-        None
+    /// What this user can still write on the drive that holds `path` (or its nearest folder that exists).
+    pub fn free_space(path: &std::path::Path) -> Option<u64> {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = path.ancestors().find(|p| p.exists())?;
+        let name = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(name.as_ptr(), &mut s) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)] // the fields are 32 bits wide on some systems
+        Some(s.f_bavail as u64 * s.f_frsize as u64)
     }
 }

@@ -63,6 +63,16 @@ fn key_of(line: &str) -> Option<&str> {
     Some(t.split_once('=')?.0.trim())
 }
 
+/// Whether the setting is offered here: Direct3D 12 is Windows only, so the graphics API is no choice elsewhere.
+fn offered(s: &Setting) -> bool {
+    cfg!(windows) || s.key != "Backend"
+}
+
+/// The rows of the Tuning page, in order.
+pub fn rows() -> Vec<&'static Setting> {
+    SETTINGS.iter().filter(|s| offered(s)).collect()
+}
+
 /// A value as the Tuning page shows it.
 pub fn shown(value: &str) -> String {
     match value {

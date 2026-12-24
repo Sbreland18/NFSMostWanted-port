@@ -5,8 +5,8 @@
 # download: put it on PATH or point APPIMAGETOOL at it. Run from launcher/:
 #     cargo build --release --locked
 #     APPIMAGETOOL=/path/to/appimagetool-x86_64.AppImage sh packaging/linux/make-appimage.sh
-# APPIMAGETOOL may also be a small wrapper script, for example one that adds
-# --runtime-file <type2 runtime> when appimagetool cannot download the runtime itself.
+# The runtime that starts the AppImage is the one inside the pinned appimagetool: without
+# --runtime-file the tool would download an unpinned "continuous" build of it.
 # Inside the AppImage the launcher uses $APPIMAGE as its own file (setup::launcher_exe), so
 # Install copies the AppImage and Run Portable keeps its data beside it.
 # Run-time requirement: libxkbcommon-x11 (Debian/Ubuntu: libxkbcommon-x11-0), loaded by Slint's
@@ -23,6 +23,10 @@ tool=${APPIMAGETOOL:-$(command -v appimagetool || command -v appimagetool-x86_64
 
 [ -x "$bin" ] || { echo "no $bin: run 'cargo build --release --locked' first" >&2; exit 1; }
 [ -n "$tool" ] && [ -x "$tool" ] || { echo "appimagetool not found: put it on PATH or set APPIMAGETOOL" >&2; exit 1; }
+
+want=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 # as in tools/fetch_sdks.py
+have=$(sha256sum "$tool" | cut -d' ' -f1)
+[ "$have" = "$want" ] || { echo "$tool is not the pinned appimagetool 1.9.1 (SHA-256 $have)" >&2; exit 1; }
 
 app="$launcher/dist/AppDir"
 rm -rf "$app"
@@ -49,6 +53,9 @@ APPRUN
 chmod +x "$app/AppRun"
 
 out="$launcher/dist/NFSMostWantedLauncher-x86_64.AppImage"
-ARCH=x86_64 "$tool" "$app" "$out"
+runtime="$launcher/dist/runtime-x86_64"
+head -c "$("$tool" --appimage-offset)" "$tool" > "$runtime"
+ARCH=x86_64 "$tool" --runtime-file "$runtime" "$app" "$out"
+rm -f "$runtime"
 ( cd "$launcher/dist" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
 echo "built $out"

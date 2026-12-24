@@ -86,6 +86,12 @@ found (until any allocation or free; covered by `guest_memory_test`), guest byte
 (`fast_hash_avx2.cpp`), and shader hashes are remembered (`ShaderHash`). Cutscene, 10 s averages, one run before and two
 after: 48.6 to 52.4 and 52.3 fps in the heaviest stretch (about 9,000 draws a frame), 56.7 to 59.2 later, 60.0 at the end.
 
+**Small meshes hashed at every draw:** a draw that reads one or two chunks of up to 4 KB had them hashed in full every time,
+for titles that rewrite such vertices within a frame. In the opening cutscene that was 27 MB a frame of meshes that never
+changed. A chunk that stays the same through 120 frames of those full checks (`kSteadyFrames`) is now checked once a frame like any
+other; a change puts it back on full checks. Frames in the slowest seconds of the cutscene (720p, D3D12, RTX 5090, limit 60;
+one run each, `--frame-log`): 48, 48, 55 before and 54, 52, 57 after. The rest of the cutscene holds 60.
+
 **Races burnt out to white, magenta ground.** Three faults, found in a Custom Race (Ironwood Estates):
 
 * *Exposure stuck.* The title averages a 64x64 brightness image on the CPU (`sub_82223308`) and sets

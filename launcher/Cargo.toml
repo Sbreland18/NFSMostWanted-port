@@ -40,6 +40,8 @@ windows = { version = "=0.101.0", features = [
 [target.'cfg(not(windows))'.dependencies]
 # The hardware diagnostic's Vulkan query (already in the lock file through Slint's renderers).
 ash = "=0.38.0"
+# Free disk space (statvfs; also in the lock file already).
+libc = "=0.2.191"
 
 [build-dependencies]
 slint-build = "=1.19.1"

@@ -2778,6 +2778,7 @@ name = "nfsmw-launcher"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "libc",
  "rfd",
  "sha2",
  "slint",

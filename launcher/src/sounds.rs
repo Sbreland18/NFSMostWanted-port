@@ -108,6 +108,9 @@ pub fn play(sound: Sound) {
     let _ = platform::play(if sound == Sound::Click { click } else { page });
 }
 
+/// UI sounds play on Windows only (platform::play).
+pub const AVAILABLE: bool = cfg!(windows);
+
 #[cfg(windows)]
 mod platform {
     use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};

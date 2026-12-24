@@ -76,7 +76,7 @@ export global Theme {
     // Xenon blue: ready to build.
     out property <color> blue: high-contrast ? #66aaff : light ? #2463B4 : #4B93E6;
     out property <string> head: "Bahnschrift";
-    out property <string> mono: "Consolas";
+    in-out property <string> mono: "Consolas"; // main.rs names another one off Windows
     public pure function pill(status: int) -> color {
         if (status == 3) { return green; }
         if (status == 2) { return amber; }
@@ -245,6 +245,10 @@ export component AppWindow inherits Window {
     in property <string> tier-body;
     in property <int> tier-level;
     in property <string> controller;
+    // Small windows (down to 900 x 600): tighter rows, no key hints.
+    property <bool> compact: false;
+    changed height => { root.compact = root.height < 690px; }
+    in property <bool> sounds-available: true;
     in property <string> version;
     in property <image> grain;
     in property <length> grain-x;
@@ -425,15 +429,15 @@ export component AppWindow inherits Window {
                     width: 290px;
                     background: Theme.bg;
                     VerticalLayout {
-                        padding: 16px;
-                        spacing: 7px;
+                        padding: root.compact ? 10px : 16px;
+                        spacing: root.compact ? 4px : 7px;
                         Text { text: "Pages"; font-size: 13px; color: Theme.amber; }
-                        StepTab { index: 1; title: "Garage"; active: root.step == 0; clicked => { root.step = 0; } }
-                        StepTab { index: 2; title: "Spec Sheet"; active: root.step == 1; clicked => { root.step = 1; } }
-                        StepTab { index: 3; title: "Your Disc"; active: root.step == 2; clicked => { root.step = 2; } }
-                        StepTab { index: 4; title: "Workshop"; active: root.step == 3; clicked => { root.step = 3; } }
-                        StepTab { index: 5; title: "Tuning"; active: root.step == 4; clicked => { root.step = 4; } }
-                        StepTab { index: 6; title: "Mods & Tools"; active: root.step == 5; clicked => { root.step = 5; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 1; title: "Garage"; active: root.step == 0; clicked => { root.step = 0; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 2; title: "Spec Sheet"; active: root.step == 1; clicked => { root.step = 1; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 3; title: "Your Disc"; active: root.step == 2; clicked => { root.step = 2; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 4; title: "Workshop"; active: root.step == 3; clicked => { root.step = 3; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 5; title: "Tuning"; active: root.step == 4; clicked => { root.step = 4; } }
+                        StepTab { height: root.compact ? 32px : 38px; index: 6; title: "Mods & Tools"; active: root.step == 5; clicked => { root.step = 5; } }
                         Rectangle { }
                         Text { text: "Profile"; font-size: 13px; color: Theme.amber; }
                         ComboBox {
@@ -452,12 +456,12 @@ export component AppWindow inherits Window {
                             Button { text: "Add"; clicked => { root.new-profile(name.text); } }
                         }
                         if root.profile-status != "": Text { text: root.profile-status; font-family: Theme.mono; font-size: 11px; color: Theme.amber; wrap: word-wrap; }
-                        Text { text: root.mode-text; font-family: Theme.mono; font-size: 11px; color: Theme.dim; wrap: word-wrap; }
+                        if !root.compact: Text { text: root.mode-text; font-family: Theme.mono; font-size: 11px; color: Theme.dim; wrap: word-wrap; }
                         CheckBox { text: "Reduced motion"; checked <=> Theme.reduced-motion; toggled => { root.look-changed("ReducedMotion", self.checked); } }
                         CheckBox { text: "High contrast"; checked <=> Theme.high-contrast; toggled => { root.look-changed("HighContrast", self.checked); } }
                         CheckBox { text: "Daylight"; checked <=> Theme.light; toggled => { root.look-changed("Daylight", self.checked); } }
-                        CheckBox { text: "UI sounds"; checked <=> root.ui-sounds; toggled => { root.ui-sounds-changed(self.checked); } }
-                        Text {
+                        CheckBox { text: root.sounds-available ? "UI sounds" : "UI sounds (Windows only)"; enabled: root.sounds-available; checked <=> root.ui-sounds; toggled => { root.ui-sounds-changed(self.checked); } }
+                        if !root.compact: Text {
                             text: "← → or 1-6: pages   F1: about   F5: re-check";
                             font-family: Theme.mono; font-size: 11px; color: Theme.dim; wrap: word-wrap;
                         }
@@ -648,16 +652,16 @@ export component AppWindow inherits Window {
                         Text { text: root.settings-status; font-family: Theme.mono; font-size: 12px; color: Theme.text; wrap: word-wrap; }
                     }
                     if root.step == 5: VerticalLayout {
-                        padding: 22px;
-                        padding-bottom: 14px;
-                        spacing: 7px;
+                        padding: root.compact ? 14px : 22px;
+                        padding-bottom: root.compact ? 8px : 14px;
+                        spacing: root.compact ? 4px : 7px;
                         Text { text: "Mods & Tools"; font-size: 28px; font-weight: 700; color: Theme.text; }
                         Text { text: "UPSCALER MODULES"; font-family: Theme.mono; font-size: 12px; letter-spacing: 2px; color: Theme.amber; }
                         HorizontalLayout {
                             spacing: 16px;
                             alignment: start;
                             for m[i] in root.module-rows: CheckBox {
-                                text: m.name + (m.available ? "" : "  (not in this build)");
+                                text: m.name + (m.available ? "" : root.width < 1100px ? "  (none)" : "  (not in this build)");
                                 checked: m.on;
                                 enabled: m.available;
                                 toggled => { root.set-module(i, self.checked); }
@@ -751,8 +755,8 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.step == 3: VerticalLayout {
-                        padding: 26px;
-                        spacing: 10px;
+                        padding: root.compact ? 16px : 26px;
+                        spacing: root.compact ? 5px : 10px;
                         HorizontalLayout {
                             spacing: 8px;
                             Text { text: "Workshop"; font-size: 28px; font-weight: 700; color: Theme.text; }
@@ -768,7 +772,7 @@ export component AppWindow inherits Window {
                         if root.need-source && root.update-text != "": Text { text: root.update-text; font-family: Theme.mono; font-size: 13px; color: Theme.amber; wrap: word-wrap; }
                         Text { text: root.build-status; font-family: Theme.mono; font-size: 13px; color: Theme.text; wrap: word-wrap; }
                         for s in root.build-steps: HorizontalLayout {
-                            height: 26px;
+                            height: root.compact ? 22px : 26px;
                             spacing: 10px;
                             Text {
                                 width: 22px;
