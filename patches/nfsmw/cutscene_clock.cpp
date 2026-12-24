@@ -46,12 +46,14 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace
 {
     constexpr uint32_t kStepLimit = 0x828FD87C, kLeftOver = 0x82A2CD1C, kStep = 0x82A39660;
     constexpr float kTitleCutsceneLimit = 7.0f, kCutsceneLimit = 30.0f; // 60ths of a second
-    constexpr uint32_t kStepsRun = 40; // offset in the step scheduler
+    constexpr uint32_t kStepsRun = 40, kStepLength = 32; // offsets in the step scheduler
+    constexpr uint32_t kTitleMostSteps = 6;
 
     // Only touched by the title's main thread.
     bool g_in_cutscene = false;
@@ -83,17 +85,22 @@ PPC_FUNC(sub_823A20C0)
     __imp__sub_823A20C0(ctx, base);
     uint32_t run = GuestMemory::Read32(self + kStepsRun) - first;
     const uint32_t own = run;
-    while (g_in_cutscene && run < due)
+    // With the shorter steps of an unlocked frame rate (frame_rate.cpp), 6 of them hold less time than
+    // the title allows a frame. Runs cut for another reason (one step, below 6) are left as they are.
+    const uint32_t per_60th = uint32_t(std::lround(1.0f / (60.0f * ReadFloat(self + kStepLength))));
+    const uint32_t wanted = g_in_cutscene ? due : own == kTitleMostSteps ? std::min(due, kTitleMostSteps * per_60th) : own;
+    while (run < wanted)
     {
         ctx.r3.u64 = self;
-        ctx.r4.u64 = due - run;
+        ctx.r4.u64 = wanted - run;
         __imp__sub_823A20C0(ctx, base);
         const uint32_t now = GuestMemory::Read32(self + kStepsRun) - first;
         if (now == run)
             break; // no step was run: do not spin
         run = now;
     }
-    g_extra_steps += run - own;
+    if (g_in_cutscene)
+        g_extra_steps += run - own;
 }
 
 PPC_FUNC_IMPL(__imp__sub_824784C0);
