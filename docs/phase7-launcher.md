@@ -31,6 +31,7 @@ games to one. Nothing was downloaded to build it: every crate in `Cargo.lock` wa
 | `--add-to-steam` twice on a made-up `shortcuts.vdf` | one entry, backup written on the second run |
 | `--save-logs` | zip with diagnostic, log and mod list; no saves |
 | `real_remote` test (GitHub clone with submodules, check, apply) | passed, 80 s |
+| fresh clone at 8637ad5, `fetch_sdks.py`, then `--build-headless` with the packaged exe | 29 of 29 SDKs and trees in 52 s; build exit 0 in 2 min 33 s, 0 failed shaders |
 | `python launcher/tools/package.py` | packaged; user name not found in the exe |
 
 Found by looking at the pages: Daylight had white text on white buttons, because the standard widgets followed Windows'
@@ -40,6 +41,6 @@ dark mode. They now follow the launcher's theme.
 
 * The buttons were driven by command-line options and pictures, not by hand. Cancel, drag and drop, a controller, and
   creating or deleting a profile in the window were not tried. `--uninstall --remove-profiles` is covered by a unit test only.
-* **Get source** followed by a build was not run as one piece: the clone was tested, the SDK download into a fresh clone was not.
+* The fresh-clone build was run by command, not with the **Get source** button, on a PC that already has the build tools.
 * A real Steam library, and a PC without the build tools, were not tried.
 * The exe is not signed.
