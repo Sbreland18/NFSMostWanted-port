@@ -182,19 +182,19 @@ namespace
                               "The most this GPU is asked to do. Automatic: from what it reports. Raster: no ray tracing.", true},
                              {"Ray-traced lighting", "", Store::Header, {}, ""},
                              {"Shadows", "RtShadows", Store::Graphics, kOnOff,
-                              "Shadows traced from the game's lights, in place of none."},
+                              "The sun's shadows traced, in place of the game's own. The main menu keeps the game's."},
                              {"Soft shadows", "RtSoftShadows", Store::Graphics, kOnOff,
                               "Shadows that soften with distance from what casts them, denoised by NRD SIGMA."},
                              {"Light size", "RtLightRadius", Store::Graphics,
                               {{"5 cm", "0.05"}, {"10 cm", "0.1"}, {"25 cm", "0.25"}, {"50 cm", "0.5"}, {"1 m", "1"}, {"2 m", "2"}},
-                              "The radius of each lamp for soft shadows. Larger: softer. The sun keeps its real size."},
+                              "The radius of lamps for soft shadows. Larger: softer. The sun keeps its real size."},
                              {"Sun shadow strength", "RtSunShadowStrength", Store::Graphics,
                               {{"Automatic", "auto"}, {"25%", "25"}, {"50%", "50"}, {"75%", "75"}, {"100%", "100"}},
                               "How much light the sun's traced shadow takes away. Automatic: the sun's share of the game's own "
-                              "lighting (a weak moon at night)."},
+                              "lighting."},
                              {"Ambient occlusion", "RtAo", Store::Graphics, kOnOff, "Darkens creases and corners where light reaches less."},
-                             {"Reflections", "RtReflections", Store::Graphics, kOnOff, "Traced reflections on shiny surfaces."},
-                             {"Global illumination", "RtGi", Store::Graphics, kOnOff, "Light that bounces off walls and floors."},
+                             {"Reflections", "RtReflections", Store::Graphics, kOnOff, "Cars mirror the road and what is around them."},
+                             {"Global illumination", "RtGi", Store::Graphics, kOnOff, "Light that bounces off the road, walls and cars."},
                              {"ReSTIR", "RtRestir", Store::Graphics, kOnOff,
                               "Reuses good light paths between pixels and frames: cleaner global illumination for the same cost."},
                              {"Path tracing", "RtPathTracing", Store::Graphics, kOnOff,
@@ -217,10 +217,11 @@ namespace
                              {"Shader Execution Reordering", "RtSer", Store::Graphics, kOnOff,
                               "Sorts rays by what they hit before shading them. Off by default: it measured slower than without on an RTX 5090.", true},
                              {"Opacity micromaps", "OpacityMicromaps", Store::Graphics, kOnOff,
-                              "Faster rays through alpha-tested surfaces (fences, foliage).", true},
+                              "Meant to speed up rays through leaves and fences. Off by default: it did not help on an RTX 5090.", true},
                              {"Neural", "", Store::Header, {}, ""},
                              {"Neural Radiance Cache", "RtNrc", Store::Graphics, kOnOff,
-                              "A small neural network, trained as you play, ends path-traced rays early with the light it learnt."},
+                              "A small neural network, trained as you play, ends path-traced rays early with the light it learnt. "
+                              "Off by default: slower on an RTX 5090, with no better picture."},
                              {"Cache brightness", "RtNrcRadiance", Store::Graphics,
                               {{"0.01", "0.01"}, {"0.1", "0.1"}, {"0.5", "0.5"}, {"1", "1"}, {"2", "2"}, {"10", "10"}, {"100", "100"}},
                               "The Neural Radiance Cache's average radiance of a bright scene. Applies when the cache is next made."},
@@ -231,6 +232,8 @@ namespace
                               "Loads .ntc texture packs from the mods folder, decoded on the GPU.", true},
                              {"Neural textures as BC7", "NeuralTexturesBc7", Store::Graphics, kOnOff,
                               "Re-encodes decoded neural textures to BC7: a quarter of the video memory.", true},
+                             {"SM 6.10 LinAlg", "LinAlg", Store::Info, {},
+                              "Matrix hardware for neural rendering. It needs a graphics driver that offers it; nothing to switch on."},
                              {"DLSS 5 slot", "Dlss5Slot", Store::Info, {},
                               "What the launcher's DLSS 5 slot holds: no files, your files, or files Streamline loaded."},
                              {"DLSS 5", "Dlss5", Store::Graphics, kOnOff,
@@ -320,9 +323,19 @@ namespace
     std::mutex g_mutex; // everything below
     std::function<std::string(const char*)> g_caps_reason; // SetCapsReason
 
+    // An on/off value as the page writes it: the .ini files also take true / 1 and false / 0.
+    std::string OnOffValue(std::string v)
+    {
+        if (_stricmp(v.c_str(), "true") == 0 || v == "1")
+            return "on";
+        if (_stricmp(v.c_str(), "false") == 0 || v == "0")
+            return "off";
+        return v;
+    }
+
     bool On(const char* key)
     {
-        return _stricmp(Port::GetConfigValue(key).c_str(), "on") == 0;
+        return _stricmp(OnOffValue(Port::GetConfigValue(key)).c_str(), "on") == 0;
     }
 
     // Why a row cannot be changed now ("" if it can): what the GPU or backend lacks (from the
@@ -414,6 +427,8 @@ namespace
             const std::string status = Port::Dlss5Status();
             return status == "loaded" ? "Loaded" : status == "files" ? "Files present" : status.empty() ? "Not checked" : "No files";
         }
+        if (_stricmp(row.key, "LinAlg") == 0)
+            return Port::LinAlgAvailable() ? "Available" : "Not offered by the driver";
         return "";
     }
 
@@ -421,7 +436,9 @@ namespace
     {
         if (row.store == Store::Info)
             return InfoValue(row);
-        return row.store == Store::Graphics ? Port::GetConfigValue(row.key) : Port::GetOwnedSetting(row.key);
+        const std::string v = row.store == Store::Graphics ? Port::GetConfigValue(row.key) : Port::GetOwnedSetting(row.key);
+        const bool on_off = row.choices.size() == 2 && strcmp(row.choices[0].value, "off") == 0 && strcmp(row.choices[1].value, "on") == 0;
+        return on_off ? OnOffValue(v) : v;
     }
 
     bool SameValue(const char* a, const std::string& b)

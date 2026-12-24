@@ -607,7 +607,7 @@ int main(int argc, char** argv)
     auto rt_state = [] {
         std::string now;
         for (const char* key : {"RtShadows", "RtSoftShadows", "RtLightRadius", "RtAo", "RtReflections", "RtGi", "RtRestir",
-                                "RtPathTracing", "RtBounces", "RtNrd", "RtNrc", "RtStaticCache", "RtOffscreenFoliage", "RtRayRegeneration",
+                                "RtPathTracing", "RtBounces", "RtNrd", "RtNrc", "RtNrcRadiance", "RtNrcFeatureSize", "RtStaticCache", "RtOffscreenFoliage", "RtRayRegeneration",
                                 "Upscaler"})
             now += Port::GetConfigValue(key) + ";";
         return now;

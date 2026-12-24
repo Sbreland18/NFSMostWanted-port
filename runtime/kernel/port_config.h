@@ -275,6 +275,9 @@ namespace Port
     // runtime/gpu/dlss5_slot.h): "no files", "files", "loaded".
     void SetDlss5Status(const std::string& status);
     std::string Dlss5Status();
+    // Shader model 6.10 linear algebra on this device and driver (the renderer, for PC Settings).
+    void SetLinAlgAvailable(bool available);
+    bool LinAlgAvailable();
 
     // Settings kept in the runner's other files (bindings.ini: HostInput, audio.ini: HostAudio),
     // set from the PC Settings pages too. Each file's owner registers itself before the guest

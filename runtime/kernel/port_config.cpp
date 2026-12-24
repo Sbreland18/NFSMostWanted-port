@@ -125,19 +125,19 @@ HideLiveMenuEntries = on
 # polish or finnish (speech and movies are English). Applies at the next start.
 Language = english
 
-# Ray-traced shadows (GPUs with DirectX Raytracing 1.1): the lights' shadows are traced
-# through the scene instead of drawn with the game's shadow volumes. on or off.
+# Ray-traced shadows (GPUs with DirectX Raytracing 1.1): the sun's shadows are traced through the
+# scene, so trees, rails and the cars' own bodywork cast them too. on or off.
 RtShadows = off
 # Ray-traced ambient occlusion: corners and creases darken where the scene closes them in.
 RtAo = off
-# Ray-traced reflections: cars and wet ground reflect the scene around them instead of a
-# stand-in picture (the game's cube maps).
+# Ray-traced reflections: the cars' paint reflects the scene around them instead of a stand-in
+# picture (the game's cube maps).
 RtReflections = off
-# Ray-traced global illumination: light from the lamps bounces off walls and floors onto
-# the surfaces around them.
+# Ray-traced global illumination: sunlight bounces off the road, rocks and cars onto the surfaces
+# around them.
 RtGi = off
-# For the ray-traced effects above: keep still geometry the camera has seen, so walls and
-# objects off screen still cast shadows.
+# For the ray-traced effects above: keep still geometry the camera has seen, so rocks, rails and
+# buildings off screen still cast shadows.
 RtStaticCache = on
 # For RtStaticCache: also keep leaves and fences the camera has seen (their texture's holes
 # included), so trees off screen still cast dappled shadows. A few MB of video memory.
@@ -249,15 +249,16 @@ ColorFilter = off
 # Settings preset: auto (from the GPU, at every start),
 # ultra, high, medium, low, steam_deck or custom. auto and the four levels set the upscaler, the
 # dynamic resolution and the ray-traced effects for this GPU; changing one of those settings
-# afterwards makes the preset custom. Choosing steam_deck in the game (PC Settings > Graphics)
+# afterwards makes the preset custom. Choose a level in the game (PC Settings > Graphics): only auto
+# is applied from this file, at every start. Choosing steam_deck in the game (PC Settings > Graphics)
 # writes the settings it stands for into this file once, for the Steam Deck's 1280x800 (16:10)
 # screen: Backend = vulkan, Borderless = on, AspectRatio = auto, VSync = on, FrameRateLimit = 60,
 # Upscaler = fsr, UpscalerMode = quality, DynamicResolution = 60 (on Linux / SteamOS, where
 # the port has no FSR: Upscaler = off, DynamicResolution = off), the ray-traced effects off,
 # PerformanceOverlay = off. Each can still be changed afterwards. On the Deck's 16:10 screen
 # AspectRatio = auto gives a 1280x800 picture with the same width of view (above).
-# custom by default: auto and the levels turn ray-traced effects on, which stay off by default
-# until this game's scene and lights are captured.
+# custom by default: auto and the levels from medium up turn ray-traced effects on, which are off
+# until chosen.
 Preset = custom
 )";
 
@@ -828,6 +829,10 @@ Preset = custom
     {
         std::string g_dlss5_status = "no files";
     }
+
+    static std::atomic<bool> g_linalg{false};
+    void SetLinAlgAvailable(bool available) { g_linalg = available; }
+    bool LinAlgAvailable() { return g_linalg; }
 
     void SetDlss5Status(const std::string& status)
     {

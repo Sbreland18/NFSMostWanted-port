@@ -217,6 +217,7 @@ bool Presenter::Init(uint32_t width, uint32_t height, int gpu_validation, bool s
         Rhi::SetActiveTier(tier, caps);
         // Graphics presets (graphics_preset.h): Auto is detected at every start while it is
         // selected; picking a preset in the menu goes through the same applier.
+        Port::SetLinAlgAvailable(caps.Neural());
         Port::SetDlss5Status(caps.dlss5_feature ? "loaded" : caps.dlss5_files ? "files" : "no files");
         // PC Settings' Ray Tracing page: rows this GPU or backend cannot use are greyed out
         // with the reason (pc_settings.h SetCapsReason).
