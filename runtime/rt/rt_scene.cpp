@@ -539,7 +539,7 @@ void main(uint3 id : SV_DispatchThreadID)
         const bool textured = PixelTexture(c.xyz, colour, material_index);
         const float3 t = normalize(abs(n.z) < 0.9 ? cross(n, float3(0, 0, 1)) : cross(n, float3(1, 0, 0)));
         const float3 b = cross(n, t);
-        const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.5 + 0.001 * length(c.xyz));
+        const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.02 + 0.001 * length(c.xyz));
         uint rng = Hash(uint(p.x) * 1973u + uint(p.y) * 9277u + g_Info.w * 26699u);
         if (g_Params.w > 0.0)
         {
@@ -643,7 +643,7 @@ void main(uint3 id : SV_DispatchThreadID)
                     {
                         const float4 pC = g_Textures[g_Reservoirs.z].Load(int3(q, 0));
                         const float3 there = pC.xyz + g_PrevShift.xyz;
-                        if (pC.w > 0.0 && length(there - c.xyz) < 1.0 + 0.02 * length(c.xyz) && dot(UnpackNormal(pC.w), n) > 0.9)
+                        if (pC.w > 0.0 && length(there - c.xyz) < 0.05 + 0.02 * length(c.xyz) && dot(UnpackNormal(pC.w), n) > 0.9)
                         {
                             const float4 pA = g_Textures[g_Reservoirs.x].Load(int3(q, 0));
                             const float4 pB = g_Textures[g_Reservoirs.y].Load(int3(q, 0));
@@ -871,14 +871,14 @@ void main(uint3 id : SV_DispatchThreadID)
         const float W = r.w_sum / (r.M * target);
         // Visible from here? (A neighbour's sample may be behind something.) Stops short of
         // the sample's surface.
-        const float3 origin = c + g_EyeShift.xyz + n * (0.5 + 0.001 * length(c));
+        const float3 origin = c + g_EyeShift.xyz + n * (0.02 + 0.001 * length(c));
         const float3 to = r.x + g_EyeShift.xyz - origin;
         const float d = length(to);
         RayDesc ray;
         ray.Origin = origin;
         ray.Direction = to / max(d, 1e-4);
         ray.TMin = 0.0;
-        ray.TMax = max(d - 1.0, 0.0);
+        ray.TMax = max(d - 0.03, 0.0);
         RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
         q.TraceRayInline(g_Scene, RAY_FLAG_NONE, kSolidMask, ray);
         q.Proceed();
@@ -918,7 +918,7 @@ void main(uint3 id : SV_DispatchThreadID)
             {
                 const float4 cached = g_Textures[g_NrcInfo.x].Load(int3(q, 0));
                 const float then = length(c - g_PrevShift.xyz);
-                if (cached.w > 0.0 && abs(cached.w - then) < 1.0 + 0.02 * then)
+                if (cached.w > 0.0 && abs(cached.w - then) < 0.05 + 0.02 * then)
                     irradiance += cached.rgb;
             }
         }
@@ -1158,7 +1158,7 @@ float4 ShadowViewPos(int2 p)
     if (any(p < 0) || any(p >= int2(g_Info.yz)))
         return 0.0;
     const float d = g_Textures[g_Info.x].Load(int3(p, 0)).r;
-    if (d >= 1.0)
+    if (d >= 0.999999) // the sky (the title's far plane is 15 km away)
         return 0.0;
     const float2 ndc = (float2(p) + 0.5) / float2(g_Info.yz) * float2(2.0, -2.0) + float2(-1.0, 1.0);
     const float4 c = float4(ndc, d, 1.0);
@@ -1261,12 +1261,12 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 to = centre + (a * cos(phi) + b * sin(phi)) * (g_Soft.x * sqrt(r1));
     const float dist = length(to);
     // As the hard shadows: start off the surface, stop short of the light's fixture.
-    const float bias = 1.0 + 0.002 * length(c.xyz);
+    const float bias = 0.02 + 0.001 * length(c.xyz);
     RayDesc ray;
     ray.Origin = pos;
     ray.Direction = to / dist;
     ray.TMin = bias;
-    ray.TMax = max(dist - 12.0, bias);
+    ray.TMax = max(dist - 0.3, bias);
     // The sun (w -1): a surface facing away is dark in the game's own light already.
     const float occluder = g_Light.w < 0.0 && dot(n, ray.Direction) <= 0.0 ? -1.0 : Occluder(ray);
     g_Output[t] = SIGMA_FrontEnd_PackPenumbra(occluder >= 0.0 ? occluder : NRD_FP16_MAX, centre_dist, 2.0 * g_Soft.x);
@@ -1293,10 +1293,11 @@ void main(uint3 id : SV_DispatchThreadID)
     if (p.x >= int(g_Rect.z) || p.y >= int(g_Rect.w))
         return;
     const int2 t = int2(id.xy);
-    float lit = SigmaLit(t);
+    // SIGMA leaves pixels without a surface (the sky) as they were: another tile's shadows.
+    const float4 c = ShadowViewPos(p);
+    float lit = c.w > 0.0 ? SigmaLit(t) : 1.0;
     if (g_History.z != 0u)
     {
-        const float4 c = ShadowViewPos(p);
         if (c.w > 0.0)
         {
             const float4 h = float4(c.xyz, 1.0);
@@ -1345,12 +1346,12 @@ void main(uint3 id : SV_DispatchThreadID)
         const float dist = length(to);
         // Start off the surface (depth and the captured triangles differ slightly) and stop
         // short of the light (its own fixture surrounds it).
-        const float bias = 1.0 + 0.002 * length(c.xyz);
+        const float bias = 0.02 + 0.001 * length(c.xyz);
         RayDesc ray;
         ray.Origin = pos;
         ray.Direction = to / dist;
         ray.TMin = bias;
-        ray.TMax = max(dist - 12.0, bias);
+        ray.TMax = max(dist - 0.3, bias);
         // The sun (w -1): a surface facing away is dark in the game's own light already.
         if (g_Light.w >= 0.0 || dot(SurfaceNormal(int2(p), c), ray.Direction) > 0.0)
             blocked = Occluder(ray) >= 0.0 ? 1.0 : 0.0;
@@ -1363,7 +1364,7 @@ void main(uint3 id : SV_DispatchThreadID)
     // Ray-traced ambient occlusion (TraceAmbientOcclusion): from the position each pixel's
     // depth gives, rays over the hemisphere about the normal (from the neighbours' positions);
     // red: the fraction of the hemisphere open within the radius, nearer hits weighing more.
-    constexpr float kAoRadius = 48.0f; // world units
+    constexpr float kAoRadius = 1.5f; // world units (metres in this title, as every distance here)
     // Soft shadows: the weight of this frame's SIGMA output against the light's history (an
     // average over about 1 / weight frames where nothing changes).
     [[maybe_unused]] constexpr float kShadowHistoryWeight = 0.1f; // used only in NRD builds
@@ -1390,7 +1391,7 @@ float4 ViewPos(int2 p)
     const float2 ndc = (float2(p) + 0.5) / float2(g_Info.yz) * float2(2.0, -2.0) + float2(-1.0, 1.0);
     const float4 c = float4(ndc, d, 1.0);
     const float4 h = float4(dot(g_ClipToWorld[0], c), dot(g_ClipToWorld[1], c), dot(g_ClipToWorld[2], c), dot(g_ClipToWorld[3], c));
-    return d < 1.0 && h.w > 0.0 ? float4(h.xyz / h.w, 1.0) : float4(0, 0, 0, 0);
+    return d < 0.999999 && h.w > 0.0 ? float4(h.xyz / h.w, 1.0) : float4(0, 0, 0, 0);
 }
 uint Hash(uint x)
 {
@@ -1421,7 +1422,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 n = -n; // toward the eye
             const float3 t = normalize(abs(n.z) < 0.9 ? cross(n, float3(0, 0, 1)) : cross(n, float3(1, 0, 0)));
             const float3 b = cross(n, t);
-            const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.5 + 0.001 * length(c.xyz));
+            const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.02 + 0.001 * length(c.xyz));
             const uint rays = uint(g_Params.y);
             // Fixed per pixel: a pattern that changes every frame flickers until a denoiser
             // accumulates it (a later milestone); a still one reads as texture.
@@ -1465,7 +1466,7 @@ void main(uint3 id : SV_DispatchThreadID)
     //    shaded by its texture (coarse mip level: the ray's cone).
     //  - rgb = the pixel's texture * the average light coming back: the light a surface of the
     //    game's (colour = texture * light) receives, cosine-weighted, needs no further factor.
-    constexpr float kGiLength = 400.0f; // world units: the lamps' reach in the alley
+    constexpr float kGiLength = 60.0f; // world units: across a road and the buildings beside it
     constexpr char kGiShader[] = R"HLSL(
 // Gather rays need the hit's texture: the frame's opaque geometry (1), whose hits the hit table
 // describes. Shadow rays also see the kept static geometry (4, RtScene's cache).
@@ -1508,7 +1509,7 @@ float4 ViewPos(int2 p)
     const float2 ndc = (float2(p) + 0.5) / float2(g_Info.yz) * float2(2.0, -2.0) + float2(-1.0, 1.0);
     const float4 c = float4(ndc, d, 1.0);
     const float4 h = float4(dot(g_ClipToWorld[0], c), dot(g_ClipToWorld[1], c), dot(g_ClipToWorld[2], c), dot(g_ClipToWorld[3], c));
-    return d < 1.0 && h.w > 0.0 ? float4(h.xyz / h.w, 1.0) : float4(0, 0, 0, 0);
+    return d < 0.999999 && h.w > 0.0 ? float4(h.xyz / h.w, 1.0) : float4(0, 0, 0, 0);
 }
 uint Hash(uint x)
 {
@@ -1631,7 +1632,7 @@ float3 DirectLight(float3 p, float3 n, float u)
         ray.Origin = p + n * 0.5;
         ray.Direction = to / d;
         ray.TMin = 0.0;
-        ray.TMax = max(d - 12.0, 0.0);
+        ray.TMax = max(d - 0.3, 0.0);
         RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
         q.TraceRayInline(g_Scene, RAY_FLAG_NONE, kSolidMask, ray);
         q.Proceed();
@@ -1704,7 +1705,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 n = -n;
             const float3 t = normalize(abs(n.z) < 0.9 ? cross(n, float3(0, 0, 1)) : cross(n, float3(1, 0, 0)));
             const float3 b = cross(n, t);
-            const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.5 + 0.001 * length(c.xyz));
+            const float3 origin = c.xyz + g_EyeShift.xyz + n * (0.02 + 0.001 * length(c.xyz));
             const uint rays = uint(g_Params.y);
             const uint seed = Hash(uint(p.x) * 1973u + uint(p.y) * 9277u); // fixed per pixel, as AO
             const float rotate = float(seed & 0xFFFF) / 65536.0;
@@ -2067,16 +2068,9 @@ Rhi::Texture* RtScene::OnSceneCaptured(const CapturedScene& scene)
     // eye moves the origin). Consecutive draws of the same kind are one geometry (their
     // vertices are consecutive in the buffer).
     std::vector<Rhi::RayGeometry> opaque, alpha;
-    // Sky domes (Track::sky, from earlier frames' bounds) are left out: they would hide the sun
-    // and fill every ray that leaves the scene.
-    uint32_t sky = 0;
+    // (The title's sky, SKY.FX, writes no depth and so is not among the captured draws.)
     for (const CapturedDraw& d : scene.draws)
     {
-        if (const auto t = m_tracks.find(d.cache_key); t != m_tracks.end() && t->second.sky && t->second.frame + 60 > m_frames + 1)
-        {
-            sky++;
-            continue;
-        }
         auto& list = d.alpha_test ? alpha : opaque;
         if (!list.empty() && list.back().offset / Rhi::kCapturedVertexBytes + list.back().vertex_count == d.first_vertex)
             list.back().vertex_count += d.vertex_count;
@@ -2142,9 +2136,9 @@ Rhi::Texture* RtScene::OnSceneCaptured(const CapturedScene& scene)
         for (const Rhi::RayInstance& i : instances)
             masks[i.mask == 1 ? 0 : i.mask == 2 ? 1 : 2]++;
         LOG_RT(INFO,
-               "Ray tracing: frame %llu, BLAS of %u triangles from %zu draws (%u sky left out), TLAS of %zu instances (%u opaque, "
+               "Ray tracing: frame %llu, BLAS of %u triangles from %zu draws, TLAS of %zu instances (%u opaque, "
                "%u alpha-tested, %u cached), %zu lights",
-               static_cast<unsigned long long>(scene.frame), scene.vertex_count / 3, scene.draws.size(), sky, instances.size(), masks[0],
+               static_cast<unsigned long long>(scene.frame), scene.vertex_count / 3, scene.draws.size(), instances.size(), masks[0],
                masks[1], masks[2], scene.lights.size());
         static const char* const kTypes[] = {"point", "spot projector", "cube projector", "spot projector 2", "directional",
                                              "directional projector"};
@@ -2168,7 +2162,7 @@ bool RtScene::SameBounds(const Bounds& a, const Bounds& b)
 {
     for (int i = 0; i < 3; i++)
     {
-        const double tolerance = 0.5 + 1e-5 * (std::abs(a.lo[i]) + std::abs(a.hi[i]));
+        const double tolerance = 0.02 + 1e-5 * (std::abs(a.lo[i]) + std::abs(a.hi[i]));
         if (std::abs(a.lo[i] - b.lo[i]) > tolerance || std::abs(a.hi[i] - b.hi[i]) > tolerance)
             return false;
     }
@@ -2238,7 +2232,7 @@ void RtScene::UpdateStaticCache(const CapturedScene& scene, std::vector<Rhi::Ray
     double jump = 0.0;
     for (int i = 0; i < 3; i++)
         jump += (scene.camera.eye[i] - m_last_eye[i]) * (scene.camera.eye[i] - m_last_eye[i]);
-    if (m_last_scene_frame != 0 && (scene.frame > m_last_scene_frame + 30 || jump > 1500.0 * 1500.0) &&
+    if (m_last_scene_frame != 0 && (scene.frame > m_last_scene_frame + 30 || jump > 100.0 * 100.0) &&
         (!m_cached.empty() || !m_tracks.empty()))
     {
         LOG_RT(INFO, "Static cache: cleared (%s)", scene.frame > m_last_scene_frame + 30 ? "a gap in frames" : "the eye jumped");
@@ -2262,12 +2256,9 @@ void RtScene::UpdateStaticCache(const CapturedScene& scene, std::vector<Rhi::Ray
             own.push_back(&d);
         if (counts[d.identity] > 1)
             m_cache_shared++;
-        bounded.push_back(&d); // their bounds also find the sky (Track::sky)
+        bounded.push_back(&d);
     }
 
-    const float far_plane = FarPlane(scene.camera);
-    float around_best = 0.0f, around_second = 0.0f;
-    uint64_t around_best_id = 0;
     // Bounds back from the GPU: still or moved.
     while (!m_bounds_reads.empty())
     {
@@ -2294,30 +2285,12 @@ void RtScene::UpdateStaticCache(const CapturedScene& scene, std::vector<Rhi::Ray
             t.near = true;
             for (int k = 0; k < 3; k++)
                 t.near = t.near && std::max(std::abs(v[k]), std::abs(v[4 + k])) < kNearUnits;
-            // Around the eye (the titles' worlds are y up; a dome's bottom may be near the eye):
-            // how far it reaches on its nearest side, sides and above (sky domes, below).
-            t.sky = false;
-            if (v[1] < 0.0f)
-            {
-                const float reach = std::min({-v[0], v[4], -v[2], v[6], v[5]});
-                if (reach > around_best)
-                    around_second = around_best, around_best = reach, around_best_id = r.draws[i];
-                else if (reach > around_second)
-                    around_second = reach;
-            }
             if (auto it = m_cached.find(r.draws[i]); it != m_cached.end() && !SameBounds(it->second.bounds, b))
             {
                 m_cache_moved++;
                 DropCached(it);
             }
         }
-        // The sky dome: the draw around the eye that reaches farthest, at least a fiftieth of
-        // the far plane and twice as far as any other around the eye (a level's terrain, the
-        // arena around the player, reach less). Measured: Sneak King's dome 20,000 units (far
-        // plane 499,000; the forest and ground under 4,400), Big Bumpin's over 5,000 (25,000).
-        if (around_best > 0.02f * far_plane && around_best > 2.0f * around_second && far_plane > 0.0f)
-            m_tracks[around_best_id].sky = true;
-        around_best = around_second = 0.0f;
         m_bounds_reads.erase(m_bounds_reads.begin());
     }
     if ((now % 600) == 0)
@@ -2445,15 +2418,10 @@ void RtScene::UpdateStaticCache(const CapturedScene& scene, std::vector<Rhi::Ray
                 tracked++, stable += t->second.stable >= kStaticFrames ? 1 : 0;
             kept += m_cached.count(d->cache_key);
         }
-        size_t skies = 0;
-        for (const CapturedDraw* d : bounded)
-            if (const auto t = m_tracks.find(d->cache_key); t != m_tracks.end() && t->second.sky)
-                skies++;
         LOG_RT(INFO,
                "Static cache: this frame %zu draws, %zu opaque, %zu with bounds back, %zu still for %u frames, %zu kept (hit rate "
-               "%.0f%%); %zu sky domes (far plane %.0f)",
-               scene.draws.size(), own.size(), tracked, stable, kStaticFrames, kept, own.empty() ? 0.0 : 100.0 * double(kept) / double(own.size()),
-               skies, far_plane);
+               "%.0f%%)",
+               scene.draws.size(), own.size(), tracked, stable, kStaticFrames, kept, own.empty() ? 0.0 : 100.0 * double(kept) / double(own.size()));
         size_t chunks = 0;
         for (const std::unique_ptr<Chunk>& c : m_chunks)
             chunks += c != nullptr ? 1 : 0;
@@ -2674,7 +2642,7 @@ void RtScene::UpdateKeptCasters(const CapturedScene& scene, std::vector<Rhi::Ray
             continue;
         }
         if (made >= kKeptPerFrame || t == m_tracks.end() || t->second.stable < kStaticFrames || t->second.frame + 8 < now ||
-            t->second.near || t->second.sky || t->second.dropped >= kMaxDrops || distance(t->second.bounds) > kKeptRange)
+            t->second.near || t->second.dropped >= kMaxDrops || distance(t->second.bounds) > kKeptRange)
             continue;
         if (KeepCaster(scene, d, t->second.bounds))
             made++;

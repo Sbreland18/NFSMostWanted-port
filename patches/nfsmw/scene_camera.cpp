@@ -18,10 +18,33 @@
 
 #include <bit>
 
+// The scene's light, for ray tracing: vertex shader registers of the world's effect
+// (fx\compiled\world.fx.o, its constant table): LightDirVec c36, DiffuseColour c37, AmbientColour c44
+// (used times its w), Lights c5 (four of 4 registers), ActiveAuxiliaryLight0 to 3 c21, WorldViewProj c0.
+static void SetLights()
+{
+    Video::LightRegisterLayout world;
+    world.kind = Video::LightRegisterLayout::Kind::Sun;
+    world.sun_direction = 36, world.sun_colour = 37, world.ambient_register = 44;
+    // The shader's ambient is AmbientColour x its w (4) x the vertex colour. 0.35 for the latter gives
+    // traced shadows the darkness and the blue of the title's own on the road.
+    world.ambient_shade = 0.35f;
+    world.lamp_base = 5, world.lamp_flags = 21, world.lamp_count = 4;
+    Video::SetLightRegisterLayouts({world});
+    // CAR.FX: in shadow (s = 0) the pixel shaders give (diffuse + highlight x s) x (ShadowColour +
+    // (1 - ShadowColour) x s) + reflections. ShadowColour is (0.4, 0.4, 0.45) in a race; its register
+    // is from the effect's constant tables and the shaders' microcode. AE9275769BBEF8E1 (car parts
+    // that only reflect) has none.
+    Video::SetShadowMaterials({{0x2442DAF2D3A7097Aull, 5}, {0x1181EDA3C43F0096ull, 9}, {0xD1F317FAD0F46AC6ull, 0},
+                               {0xAE9275769BBEF8E1ull, -1}},
+                              0.35f);
+}
+
 void NoteSceneCamera(uint32_t matrices, uint32_t view)
 {
     if (view != 1)
         return;
+    [[maybe_unused]] static const bool lights = (SetLights(), true);
     const auto read = [](uint32_t matrix, float (&out)[16]) { // transposed: for column vectors
         for (uint32_t row = 0; row < 4; ++row)
             for (uint32_t column = 0; column < 4; ++column)

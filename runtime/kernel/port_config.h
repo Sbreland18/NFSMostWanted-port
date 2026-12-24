@@ -121,7 +121,7 @@ namespace Port
         // Soft ray-traced shadows (RtShadows): each light a disc of rt_light_radius world
         // units, one ray a pixel, denoised by NRD SIGMA. Off: hard shadows.
         bool rt_soft_shadows = true;
-        float rt_light_radius = 2.0f; // 0.5 to 64
+        float rt_light_radius = 0.1f; // 0.02 to 2
         // Ray-traced sun shadows in the titles lit from draw constants (Big Bumpin', Sneak King,
         // Pocketbike Racer): the share of a lit surface's light taken away where the sun is
         // blocked. Below 0 (auto): measured from the game's own sun and ambient light.
@@ -174,7 +174,7 @@ namespace Port
         // bright scene (the SDK's maxExpectedAverageRadianceValue, 0.01 to 100) and the smallest
         // detail it resolves, in world units (0.25 to 64).
         float rt_nrc_radiance = 1.0f;
-        float rt_nrc_feature_size = 2.0f;
+        float rt_nrc_feature_size = 0.05f;
         // The DLSS 5 slot (runtime/gpu/dlss5_slot.h): with files the player supplies in the
         // dlss5 folder next to the game, on a GeForce RTX 50, Streamline is asked to load them.
         // Nothing is shipped or downloaded. Next start.

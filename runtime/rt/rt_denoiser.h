@@ -59,7 +59,7 @@ public:
     // REBLUR_FrontEnd_GetNormHitDist's parameters (hit distances are normalised by
     // A + B * viewZ, in world units; ReblurHitDistanceParameters), the view depth beyond which
     // nothing is denoised, and the depth that marks a pixel with nothing there.
-    static constexpr float kHitDistanceA = 100.0f, kHitDistanceB = 0.1f, kHitDistanceC = 20.0f;
+    static constexpr float kHitDistanceA = 3.0f, kHitDistanceB = 0.1f, kHitDistanceC = 20.0f;
     static constexpr float kRange = 100000.0f, kOutside = 1.0e7f;
 
     // nullptr (error set) without NRD in the build or if its pipelines do not build.

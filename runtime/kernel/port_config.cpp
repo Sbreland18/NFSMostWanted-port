@@ -148,11 +148,11 @@ RtRestir = on
 # For RtGi with RtRestir: NVIDIA's NRD denoiser (ReBLUR) smooths the bounce light over time and
 # space, on any DirectX 12 GPU with ray tracing.
 RtNrd = on
-# For RtShadows: soft shadows. Each light is taken as a disc whose radius is RtLightRadius world
-# units (0.5-64), sampled with one ray a pixel and denoised by NVIDIA NRD's SIGMA. Off:
+# For RtShadows: soft shadows. Each lamp is taken as a disc whose radius is RtLightRadius metres
+# (0.02-2; the sun keeps its real size), sampled with one ray a pixel and denoised by NVIDIA NRD's SIGMA. Off:
 # hard shadows, as the game's own.
 RtSoftShadows = on
-RtLightRadius = 2
+RtLightRadius = 0.1
 # For RtShadows: how much of a surface's light the
 # sun's shadow takes away, 10-100 (percent). auto: the sun's share of the light in the game's own
 # lighting constants (sun against ambient), a weak moon at night.
@@ -203,9 +203,9 @@ RtSer = off
 RtNrc = off
 # Its tuning (docs/phase5-rt.md, "Neural Radiance Cache: tuning"): the average radiance of a
 # bright scene, which scales what the network sees (0.01-100), and the smallest detail it
-# resolves, in world units (0.25-64). Applied when the cache is next made.
+# resolves, in metres (0.01-2). Applied when the cache is next made.
 RtNrcRadiance = 1
-RtNrcFeatureSize = 2
+RtNrcFeatureSize = 0.05
 
 # DLSS 5 slot (GeForce RTX 50 only): on loads DLSS 5 files that you supply yourself, from your
 # own authorised NVIDIA SDK, placed in the dlss5 folder next to the game. Nothing is included
@@ -507,7 +507,7 @@ Preset = custom
                 {
                     char* end = nullptr;
                     const float v = strtof(value.c_str(), &end);
-                    ok = end != value.c_str() && *end == 0 && v >= 0.5f && v <= 64.0f;
+                    ok = end != value.c_str() && *end == 0 && v >= 0.02f && v <= 2.0f;
                     if (ok)
                         c.rt_light_radius = v;
                 }
@@ -539,7 +539,7 @@ Preset = custom
                     char* end = nullptr;
                     const float v = strtof(value.c_str(), &end);
                     const bool radiance = Is(name, "RtNrcRadiance");
-                    ok = end != value.c_str() && *end == 0 && (radiance ? v >= 0.01f && v <= 100.0f : v >= 0.25f && v <= 64.0f);
+                    ok = end != value.c_str() && *end == 0 && (radiance ? v >= 0.01f && v <= 100.0f : v >= 0.01f && v <= 2.0f);
                     if (ok)
                         (radiance ? c.rt_nrc_radiance : c.rt_nrc_feature_size) = v;
                 }

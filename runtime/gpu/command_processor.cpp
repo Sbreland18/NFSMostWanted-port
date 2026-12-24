@@ -472,6 +472,10 @@ void CommandProcessor::TraceDraw(uint32_t opcode, const uint32_t* data, uint32_t
                  r(base + 4), r(base + 5));
         line += buf;
     }
+    LOG_GPU(INFO, "%s", line.c_str());
+    snprintf(buf, sizeof(buf), "Draw %llu.%u PS %016llX constants:", static_cast<unsigned long long>(m_frames + 1), m_draw_in_frame,
+             static_cast<unsigned long long>(m_ps));
+    line = buf;
     for (uint32_t c = 0; c < 16; c++) // the pixel shader's first constants
     {
         const uint32_t base = 0x4400 + 4 * c;
@@ -479,6 +483,20 @@ void CommandProcessor::TraceDraw(uint32_t opcode, const uint32_t* data, uint32_t
         line += buf;
     }
     LOG_GPU(INFO, "%s", line.c_str());
+    for (uint32_t c = 0; c < 48; c++) // the vertex shader's, 12 a line (a log line is short)
+    {
+        if (c % 12 == 0)
+        {
+            snprintf(buf, sizeof(buf), "Draw %llu.%u VS %016llX constants:", static_cast<unsigned long long>(m_frames + 1),
+                     m_draw_in_frame, static_cast<unsigned long long>(m_vs));
+            line = buf;
+        }
+        const uint32_t base = 0x4000 + 4 * c;
+        snprintf(buf, sizeof(buf), " | vc%u %g %g %g %g", c, RegFloat(base), RegFloat(base + 1), RegFloat(base + 2), RegFloat(base + 3));
+        line += buf;
+        if (c % 12 == 11)
+            LOG_GPU(INFO, "%s", line.c_str());
+    }
 }
 
 // Frame generation (graphics.ini FrameGeneration; rhi.h FrameGenInputs): this frame's scene

@@ -167,6 +167,9 @@ public:
         bool ok = false;
         XenosShader::Translation translation;
         std::vector<uint8_t> bytecode;
+        // CollectRegisterLights: reads the sun's registers (Video::LightRegisterLayout::Kind::Sun);
+        // -1 not looked at yet.
+        mutable int8_t reads_sun = -1;
     };
 
 private:
@@ -499,7 +502,7 @@ private:
     uint32_t m_scene_draws_frame = 0;   // depth-tested draws with the scene camera this frame
     bool m_picture_drawn = false;
     // Lights read from draw constants this frame (CollectRegisterLights), by value.
-    void CollectRegisterLights(const uint32_t* vs_constants);
+    void CollectRegisterLights(const uint32_t* vs_constants, const CompiledShader& vs);
     std::vector<Video::SceneLight> m_register_lights; // this frame's, merged (AddSceneLight at its end)
     std::vector<uint32_t> m_register_light_draws;     // how many draws had each
     std::vector<uint8_t> m_register_light_object;     // each came through an object's transform
@@ -508,6 +511,8 @@ private:
     // The sun's share of lit draws' light (Video::LightRegisterLayout::ambient_register): this
     // frame's sum and count, and the last frame's mean (0: not measured).
     double m_sun_share_sum = 0.0;
+    double m_sun_share_rgb_sum[3] = {};
+    float m_sun_share_rgb[3] = {}; // the same for red, green and blue: a warm sun leaves a blue shadow
     uint32_t m_sun_share_count = 0;
     float m_sun_share = 0.0f;
     uint64_t m_sun_share_logged = 0;
@@ -720,11 +725,33 @@ private:
     // Ray-traced sun shadows for titles lit per draw from constants (RtSunDraw): as the
     // occlusion, once a tile's base pass is drawn.
     void RtSunDraw(bool base_pass, bool blended, const Rhi::Rect& scissor, float width, float height);
+    // When a band's solid draws are over (this title mixes see-through draws into them: soft tree
+    // edges, decals): once as many are drawn as in the band before, whose list is the same, or
+    // at the band's first resolve. The frame's first band goes by the last frame's.
+    void RtBandDraw(bool solid, bool blended, const Rhi::Rect& scissor, float width, float height, const uint32_t* vs_constants);
+    void RtBandEnd();
+    uint32_t m_band_solid = 0, m_band_solid_before = 0;
+    // Every band draws the whole scene, so the frame's geometry is complete, and built, when the
+    // first band's solid draws are over: the frame's own light is traced through it.
+    void BuildCapture(uint64_t frame);
+    uint64_t m_capture_built = 0;            // the frame built so
+    Rhi::Texture* m_capture_view = nullptr; // its --rt-view, shown at the swap
+    float m_band_width = 0.0f, m_band_height = 0.0f;
+    // Scenes over a mirrored floor (the menu's garage: the car upside down first, then the floor
+    // half see-through over it) keep the title's own light: their depth is the mirror image's.
+    bool MirroredDraw(const uint32_t* vs_constants);
+    uint64_t m_mirror_frame = 0;
     bool m_sun_pending = false;
     Rhi::Rect m_sun_rect;
     uint64_t m_sun_done_frame = 0;
     std::vector<Rhi::Rect> m_sun_done;
     std::unique_ptr<Rhi::Pipeline> m_sun_apply;
+    // Draws of the title's materials with their own shadow rule (Video::ShadowMaterials) mark their
+    // pixels with this stencil value while the sun's shadows are traced, every other solid draw
+    // with 0; the shadows are applied to the two apart.
+    static constexpr uint8_t kShadowMaterialStencil = 0x80;
+    std::unique_ptr<Rhi::Pipeline> m_sun_apply_material;
+    float m_shadow_material_colour[3] = {0.4f, 0.4f, 0.4f};
     bool m_sun_apply_failed = false;
     uint64_t m_sun_passes = 0;
     bool m_rt_shadows = false;

@@ -151,7 +151,11 @@ namespace Video
             Counted,
             // Fixed slots (colour, position or direction, attenuation each), no count: a slot
             // with a zero colour is unused; position w 0 = directional, 1 = point.
-            Slots
+            Slots,
+            // Single registers, in the object's space: a sun (direction, colour, ambient) and
+            // point lights in 4x4 matrices. Taken only from draws whose shader reads all three of
+            // the sun's registers: others leave an earlier draw's values there.
+            Sun
         };
         Kind kind = Kind::Counted;
         uint32_t count_register = 0;   // Counted
@@ -165,7 +169,10 @@ namespace Video
         // Slots in the object's space: the registers of its object-to-clip transform (four
         // rows, clip = M * object), 0 if the slots are world space. The renderer takes it back
         // to world space with the frame's scene camera (SetSceneCamera).
-        uint32_t object_to_clip_base = 0;
+        uint32_t object_to_clip_base = 0; // (Sun: always the object's space, 0 is a register)
+        uint32_t sun_direction = 0, sun_colour = 0; // Sun; the ambient is ambient_register, times its w
+        float ambient_shade = 1.0f; // Sun: the usual shade painted on the vertices, which scales the ambient
+        uint32_t lamp_base = 0, lamp_flags = 0, lamp_count = 0; // Sun: 4 registers a lamp, a flag each
         float point_radius = 0.0f;      // the reach given to point lights (no radius in the constants);
                                         // Slots: 0 takes no point lights
         // The ambient light's colour register (0: none in these constants). With it, the sun's
@@ -177,6 +184,18 @@ namespace Video
     void SetSunShareDefault(float share);
     float SunShareDefault();
     void SetLightRegisterLayouts(const std::vector<LightRegisterLayout>& layouts);
+
+    // Materials with a shadow rule of their own (patches/<game>/): in shadow their own colour is
+    // scaled by a colour in the pixel shader's constants and their reflections stay. Traced sun
+    // shadows take that colour, weakened by how much of the picture the reflections are.
+    struct ShadowMaterial
+    {
+        uint64_t pixel_shader = 0;     // microcode hash
+        int32_t colour_register = -1;  // -1: the last one another material gave
+    };
+    void SetShadowMaterials(const std::vector<ShadowMaterial>& materials, float reflections); // before the first scene frame
+    const std::vector<ShadowMaterial>& ShadowMaterials();
+    float ShadowMaterialReflections();
 
     // Where a title's draws keep the light their surface gives off (patches/<game>/
     // scene_lights.cpp): a vertex constant register, or a pixel shader constant named in the

@@ -1094,6 +1094,33 @@ float Video::SunShareDefault()
     return g_sun_share_default.load(std::memory_order_relaxed);
 }
 
+namespace
+{
+std::vector<Video::ShadowMaterial> g_shadow_materials;
+float g_shadow_reflections = 0.0f;
+std::atomic<bool> g_shadow_materials_set{false};
+}
+
+void Video::SetShadowMaterials(const std::vector<ShadowMaterial>& materials, float reflections)
+{
+    if (g_shadow_materials_set.load(std::memory_order_acquire))
+        return;
+    g_shadow_materials = materials;
+    g_shadow_reflections = reflections;
+    g_shadow_materials_set.store(true, std::memory_order_release);
+}
+
+const std::vector<Video::ShadowMaterial>& Video::ShadowMaterials()
+{
+    static const std::vector<ShadowMaterial> none;
+    return g_shadow_materials_set.load(std::memory_order_acquire) ? g_shadow_materials : none;
+}
+
+float Video::ShadowMaterialReflections()
+{
+    return g_shadow_materials_set.load(std::memory_order_acquire) ? g_shadow_reflections : 0.0f;
+}
+
 void Video::SetLightRegisterLayouts(const std::vector<LightRegisterLayout>& layouts)
 {
     std::lock_guard lock(g_light_layout_mutex);

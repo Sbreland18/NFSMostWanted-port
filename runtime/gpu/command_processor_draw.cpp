@@ -1188,6 +1188,22 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     Append(key, desc.depth_write);
     Append(key, desc.depth_func);
     Append(key, desc.depth_clip);
+    // Traced sun shadows: mark the pixels of materials with their own shadow rule.
+    if (m_rt_shadows && m_observer != nullptr && !desc.stencil_test && desc.depth_write && !desc.blend && desc.write_mask != 0 &&
+        !Video::ShadowMaterials().empty())
+    {
+        desc.stencil_test = true;
+        desc.front = desc.back = Rhi::StencilFace{Rhi::CompareFunc::Always, Rhi::StencilOp::Keep, Rhi::StencilOp::Keep,
+                                                  Rhi::StencilOp::Replace};
+        for (const Video::ShadowMaterial& m : Video::ShadowMaterials())
+            if (m.pixel_shader == m_ps)
+            {
+                stencil_ref = kShadowMaterialStencil;
+                if (m.colour_register >= 0)
+                    for (uint32_t i = 0; i < 3; i++)
+                        m_shadow_material_colour[i] = std::clamp(RegFloat(0x4400 + 4 * uint32_t(m.colour_register) + i), 0.0f, 1.0f);
+            }
+    }
     Append(key, desc.stencil_test);
     if (desc.stencil_test)
     {
@@ -1396,13 +1412,16 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         FlushShadowLight();
     // Ray-traced ambient occlusion and global illumination, applied once the tile's base pass
     // is drawn.
-    if ((m_rt_ao || m_rt_gi) && m_observer != nullptr)
-        RtAoDraw(desc.depth_write && !desc.blend && desc.write_mask != 0 && (scene_draw || SceneCameraDraw()),
-                 desc.blend && desc.write_mask != 0, scissor, RW, RH);
     // Ray-traced sun shadows (titles lit from draw constants: no light passes or volumes).
-    if (m_rt_shadows && m_observer != nullptr && !Video::LightRegisterLayouts().empty())
-        RtSunDraw(desc.depth_write && !desc.blend && desc.write_mask != 0 && (scene_draw || SceneCameraDraw()),
-                  desc.blend && desc.write_mask != 0, scissor, RW, RH);
+    if ((m_rt_ao || m_rt_gi || m_rt_shadows) && m_observer != nullptr)
+        RtBandDraw(desc.depth_write && !desc.blend && desc.write_mask != 0 && (scene_draw || SceneCameraDraw()),
+                   desc.blend && desc.write_mask != 0, scissor, RW, RH, vs_constants);
+    // The title's own shadow map (1600x1600, depth only) stays cleared while the sun's shadows are
+    // traced: they would darken the same places twice.
+    if (m_rt_shadows && m_observer != nullptr && desc.write_mask == 0 && desc.depth_write && prim != 0x08 &&
+        std::fabs(RegFloat(PA_CL_VPORT_XSCALE)) == 800.0f && std::fabs(RegFloat(PA_CL_VPORT_XSCALE + 2)) == 800.0f &&
+        m_last_swap + 1 - m_sun_done_frame < 4)
+        return; // VERIFIED_NOOP: the traced sun shadows stand in for the shadow map.
     // Ray-traced shadows: shadow volumes whose stencil the traced pass has written are not drawn.
     if (m_rt_shadows && m_observer != nullptr && RtShadowDraw(desc, depth_control, stencil_ref, vs_constants, scissor, RW, RH))
         return; // VERIFIED_NOOP: the traced stencil pass wrote what this shadow volume would have.
@@ -1499,7 +1518,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         CaptureDraw(g, vs, prim, vs_constants, ps_constants, shared, (spec & 2) != 0);
     // Ray tracing: the lights of titles that light each draw from its constants.
     if (m_observer != nullptr && prim != 0x08 && SceneCameraDraw())
-        CollectRegisterLights(vs_constants);
+        CollectRegisterLights(vs_constants, vs);
     if (m_show_draw != 0 && m_draw_in_frame == m_show_draw)
     {
         if (m_draw_snapshot == nullptr)
@@ -1590,7 +1609,7 @@ bool InvertMatrix4(const double (&m)[16], double (&out)[16])
 }
 } // namespace
 
-void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
+void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants, const CompiledShader& vs)
 {
     const std::vector<Video::LightRegisterLayout>& layouts = Video::LightRegisterLayouts();
     if (layouts.empty())
@@ -1603,6 +1622,8 @@ void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
         m_register_light_draws.clear();
         m_register_light_object.clear();
         m_sun_share_sum = 0.0;
+        for (double& c : m_sun_share_rgb_sum)
+            c = 0.0;
         m_sun_share_count = 0;
         // Clip to world (for lights in an object's space): the scene camera's world_to_clip, inverted.
         Video::SceneCamera camera;
@@ -1661,7 +1682,20 @@ void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
     for (const Video::LightRegisterLayout& layout : layouts)
     {
         found.clear();
-        object_space = layout.object_to_clip_base != 0;
+        const bool sun_layout = layout.kind == Video::LightRegisterLayout::Kind::Sun;
+        if (sun_layout)
+        {
+            if (vs.reads_sun < 0)
+            {
+                const auto reads = [&](uint32_t n) {
+                    return vs.translation.hlsl.find("C(" + std::to_string(n) + ")") != std::string::npos;
+                };
+                vs.reads_sun = reads(layout.sun_direction) && reads(layout.sun_colour) && reads(layout.ambient_register);
+            }
+            if (vs.reads_sun == 0)
+                continue;
+        }
+        object_space = sun_layout || layout.object_to_clip_base != 0;
         if (object_space)
         {
             if (!m_register_clip_ok)
@@ -1684,7 +1718,31 @@ void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
         }
         bool ok = true;
         float a[4], b[4];
-        if (layout.kind == Video::LightRegisterLayout::Kind::Counted)
+        if (sun_layout)
+        {
+            reg(layout.sun_direction, a), reg(layout.sun_colour, b);
+            const float length = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            ok = length > 0.01f && colour_ok(b); // not of unit length on a scaled object
+            if (ok)
+                directional(a, b, layout.direction_to_light);
+            for (uint32_t i = 0; i < layout.lamp_count && ok; i++)
+            {
+                reg(layout.lamp_flags + i, a);
+                if (a[0] == 0.0f)
+                    continue;
+                // Columns: position, -, colour, falloff. The light is colour / (falloff + 2 d^2).
+                float m[4][4];
+                for (uint32_t r = 0; r < 4; r++)
+                    reg(layout.lamp_base + 4 * i + r, m[r]);
+                const float position[4] = {m[0][0], m[1][0], m[2][0], 1.0f}, colour[4] = {m[0][2], m[1][2], m[2][2], 0.0f};
+                if (!colour_ok(colour))
+                    continue;
+                // Its reach: where it is down to a hundredth.
+                const float brightest = std::max({colour[0], colour[1], colour[2]});
+                point(position, colour, std::sqrt(std::max(brightest * 100.0f - m[3][2], 2.0f) * 0.5f));
+            }
+        }
+        else if (layout.kind == Video::LightRegisterLayout::Kind::Counted)
         {
             float n[4];
             reg(layout.count_register, n);
@@ -1729,9 +1787,16 @@ void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
         {
             float amb[4];
             reg(layout.ambient_register, amb);
+            for (int i = 0; sun_layout && i < 3; i++)
+                amb[i] *= amb[3] * layout.ambient_shade;
             auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
             if (amb[0] >= 0.0f && amb[1] >= 0.0f && amb[2] >= 0.0f && amb[0] <= 16.0f && amb[1] <= 16.0f && amb[2] <= 16.0f)
             {
+                for (int i = 0; i < 3; i++)
+                {
+                    const float sun = found[0].colour[i];
+                    m_sun_share_rgb_sum[i] += sun + amb[i] > 0.0f ? sun / (sun + amb[i]) : 0.0f;
+                }
                 double all = lum(amb);
                 for (const Video::SceneLight& l : found)
                     all += lum(l.colour);
@@ -1764,7 +1829,7 @@ void CommandProcessor::CollectRegisterLights(const uint32_t* vs_constants)
             {
                 if (m_register_lights.size() < Video::kMaxSceneLights)
                     m_register_lights.push_back(l), m_register_light_draws.push_back(1),
-                        m_register_light_object.push_back(object_space ? 1 : 0);
+                        m_register_light_object.push_back(object_space && l.type == Video::SceneLight::Type::Directional ? 1 : 0);
             }
             else if (l.colour[0] + l.colour[1] + l.colour[2] > same->colour[0] + same->colour[1] + same->colour[2])
                 memcpy(same->colour, l.colour, sizeof(l.colour));
@@ -1796,6 +1861,11 @@ void CommandProcessor::FlushRegisterLights(uint64_t frame)
         // Smoothed over frames (Big Bumpin's frames have few draws with the ambient, and their
         // mean jumped between 25% and 96%), at most 80%: some light is always left in shadow.
         const float now = std::min(float(m_sun_share_sum / m_sun_share_count), 0.8f);
+        for (int i = 0; i < 3; i++)
+        {
+            const float c = std::min(float(m_sun_share_rgb_sum[i] / m_sun_share_count), 0.8f);
+            m_sun_share_rgb[i] = m_sun_share > 0.0f ? m_sun_share_rgb[i] + (c - m_sun_share_rgb[i]) * 0.02f : c;
+        }
         m_sun_share = m_sun_share > 0.0f ? m_sun_share + (now - m_sun_share) * 0.02f : now;
         if (frame >= m_sun_share_logged + 600)
         {
@@ -2365,6 +2435,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     if (!EnsureTargets())
         return;
     FlushShadowLight(); // a soft-shadowed light's draws, before the target is read
+    RtBandEnd();        // traced light a band has not had yet
 
     if (vs.translation.vertex_fetches.empty())
     {
@@ -3023,7 +3094,7 @@ bool CommandProcessor::DrawEmissive(const uint32_t* vs_constants, const uint32_t
 void CommandProcessor::CaptureDraw(const Geometry& g, const CompiledShader& vs, uint32_t prim, const uint32_t* vs_constants,
                                    const uint32_t* ps_constants, const uint32_t* shared, bool alpha_test)
 {
-    if (m_capture_failed)
+    if (m_capture_failed || m_capture_built == m_last_swap + 1)
         return;
     if (!m_capture_started)
     {
@@ -3182,6 +3253,15 @@ void CommandProcessor::CaptureDraw(const Geometry& g, const CompiledShader& vs, 
 
 void CommandProcessor::EndCaptureFrame(uint64_t swap_index)
 {
+    if (m_capture_built != swap_index)
+        BuildCapture(swap_index);
+    if (m_capture_view != nullptr)
+        m_present = m_capture_view;
+    m_capture_view = nullptr;
+}
+
+void CommandProcessor::BuildCapture(uint64_t swap_index)
+{
     const bool had = m_capture_started && m_capture_camera && !m_captured.draws.empty();
     m_capture_started = false;
     if (m_observer == nullptr || !had)
@@ -3208,8 +3288,7 @@ void CommandProcessor::EndCaptureFrame(uint64_t swap_index)
                 m_captured.vertex_count / 3,
                 m_captured.lights.size(),
                 m_capture_skipped != 0 ? (", " + std::to_string(m_capture_skipped) + " left out (buffer full)").c_str() : "");
-    if (Rhi::Texture* view = m_observer->OnSceneCaptured(m_captured))
-        m_present = view;
+    m_capture_view = m_observer->OnSceneCaptured(m_captured);
 }
 
 void CommandProcessor::EndObjectFrame()
@@ -4574,7 +4653,7 @@ Texture2D<float4> g_Textures[] : register(t0, space0);
 float4 main(float4 pos : SV_Position) : SV_Target
 {
     const float blocked = saturate(g_Textures[g_Mask].Load(int3(int2(pos.xy), 0)).r);
-    return float4((1.0 - g_Share.x * blocked).xxx, 1.0);
+    return float4(1.0 - g_Share.rgb * blocked, 1.0);
 }
 )HLSL";
         static std::vector<uint8_t> s_vs, s_ps;
@@ -4596,6 +4675,15 @@ float4 main(float4 pos : SV_Position) : SV_Target
         desc.src_alpha = Rhi::BlendFactor::Zero;
         desc.dst_alpha = Rhi::BlendFactor::One;
         desc.depth_format = Rhi::Format::D32_FLOAT_S8;
+        if (!Video::ShadowMaterials().empty())
+        {
+            desc.stencil_test = true;
+            desc.stencil_write_mask = 0;
+            desc.front = desc.back = Rhi::StencilFace{Rhi::CompareFunc::Equal, Rhi::StencilOp::Keep, Rhi::StencilOp::Keep,
+                                                      Rhi::StencilOp::Keep};
+            m_sun_apply_material = m_device->CreatePipeline(desc);
+            desc.front.func = desc.back.func = Rhi::CompareFunc::NotEqual;
+        }
         m_sun_apply = m_device->CreatePipeline(desc);
         if (m_sun_apply == nullptr)
         {
@@ -4622,17 +4710,81 @@ float4 main(float4 pos : SV_Position) : SV_Target
                         : m_sun_share > 0.0f           ? m_sun_share
                         : Video::SunShareDefault() > 0 ? Video::SunShareDefault()
                                                        : 0.55f;
-    memcpy(&shared[4], &share, 4);
+    float shares[3] = {share, share, share};
+    if (set < 0.0f && m_sun_share > 0.0f)
+        memcpy(shares, m_sun_share_rgb, sizeof(shares));
+    memcpy(&shared[4], shares, sizeof(shares));
     m_device->SetRenderTarget(*m_rt, m_depth.get());
     m_device->SetViewport(0.0f, 0.0f, width, height);
     m_device->SetScissor(m_sun_rect.left, m_sun_rect.top, m_sun_rect.right, m_sun_rect.bottom);
     m_device->SetPipeline(*m_sun_apply);
+    m_device->SetStencilRef(kShadowMaterialStencil);
     m_device->SetConstants(Rhi::ConstantBlock::Shared, shared, sizeof(shared));
     m_device->Draw(3);
+    if (m_sun_apply_material != nullptr)
+    {
+        const float own = 1.0f - Video::ShadowMaterialReflections();
+        for (int i = 0; i < 3; i++)
+            shares[i] = own * (set >= 0.0f ? set : 1.0f - m_shadow_material_colour[i]);
+        memcpy(&shared[4], shares, sizeof(shares));
+        m_device->SetPipeline(*m_sun_apply_material);
+        m_device->SetConstants(Rhi::ConstantBlock::Shared, shared, sizeof(shared));
+        m_device->Draw(3);
+    }
     if ((m_sun_passes++ % 600) == 0)
         LOG_GPU(INFO, "Ray-traced sun shadows: frame %llu, %s, rectangle %d,%d-%d,%d, direction (%.2f, %.2f, %.2f), strength %.0f%%",
                 static_cast<unsigned long long>(frame), query.soft ? "soft (SIGMA)" : "hard", m_sun_rect.left, m_sun_rect.top,
                 m_sun_rect.right, m_sun_rect.bottom, sun->direction[0], sun->direction[1], sun->direction[2], 100.0 * share);
+}
+
+bool CommandProcessor::MirroredDraw(const uint32_t* vs_constants)
+{
+    Video::SceneCamera camera;
+    if (!Video::GetSceneCamera(m_last_swap + 1, camera))
+        return false;
+    // x, y and w of clip = M * object (WorldViewProj, c0 to c3) against the camera's own: the
+    // handedness differs if the object is mirrored.
+    float m[16];
+    memcpy(m, vs_constants, sizeof(m));
+    auto hand = [](const float* a) {
+        const float *x = a, *y = a + 4, *w = a + 12;
+        return x[0] * (y[1] * w[2] - y[2] * w[1]) - x[1] * (y[0] * w[2] - y[2] * w[0]) + x[2] * (y[0] * w[1] - y[1] * w[0]);
+    };
+    return hand(m) * hand(camera.world_to_clip) < 0.0f;
+}
+
+void CommandProcessor::RtBandDraw(bool solid, bool blended, const Rhi::Rect& scissor, float width, float height, const uint32_t* vs_constants)
+{
+    if (solid)
+    {
+        if (m_band_solid == 0 && MirroredDraw(vs_constants))
+            m_mirror_frame = m_last_swap + 1;
+        m_band_solid++;
+        m_band_width = width, m_band_height = height;
+    }
+    else if (!blended || m_band_solid < m_band_solid_before)
+        return;
+    if (m_mirror_frame == m_last_swap + 1)
+        return;
+    if (!solid && m_capture_built != m_last_swap + 1)
+    {
+        m_capture_built = m_last_swap + 1;
+        BuildCapture(m_capture_built);
+    }
+    if (m_rt_ao || m_rt_gi)
+        RtAoDraw(solid, blended, scissor, width, height);
+    if (m_rt_shadows && !Video::LightRegisterLayouts().empty())
+        RtSunDraw(solid, blended, scissor, width, height);
+}
+
+void CommandProcessor::RtBandEnd()
+{
+    if (m_band_solid == 0)
+        return; // no scene drawn since the last resolve
+    m_band_solid_before = 0;
+    RtBandDraw(false, true, {}, m_band_width, m_band_height, nullptr);
+    m_band_solid_before = m_band_solid;
+    m_band_solid = 0;
 }
 
 void CommandProcessor::RtAoDraw(bool base_pass, bool blended, const Rhi::Rect& scissor, float width, float height)

@@ -94,7 +94,7 @@ private:
 
     // Reflection rays start this far from the surface (units: the structures are a frame old
     // and the surface's position comes from its depth) and end this far away (then the cube map).
-    static constexpr float kReflectionStart = 2.0f, kReflectionLength = 4096.0f;
+    static constexpr float kReflectionStart = 0.05f, kReflectionLength = 500.0f;
     // Directional lights' shadow rays aim at a point this far back along the light's way.
     static constexpr float kSunDistance = 1.0e6f;
     std::unique_ptr<Rhi::Buffer> m_hit_table;
@@ -151,7 +151,7 @@ private:
     // The Neural Radiance Cache (RtNrc; rt_nrc.h): made at the first path-traced query.
     // NrcTile starts the frame's cache work (first tile) and traces the tile's training paths;
     // NrcFinish (at the swap) asks the cache and resolves its light for the next frame.
-    static constexpr float kNrcBounds = 16384.0f; // world units each way from the centre
+    static constexpr float kNrcBounds = 1024.0f; // world units each way from the centre
     float m_nrc_max_radiance = 1.0f; // SetNrcTuning
     float m_nrc_feature_size = 2.0f;
     bool NrcTile(void* restir_constants, Rhi::ComputeBindings& bind, uint32_t width, uint32_t height);
@@ -262,7 +262,7 @@ private:
     // kCacheBytes (the chunks seen least recently), and on a jump in time or place.
     static constexpr uint32_t kStaticFrames = 30, kEvictFrames = 3, kChunkDraws = 256, kChunkVertices = 3 * 100000,
                               kBoundsDraws = 8192, kMaxDrops = 2;
-    static constexpr double kNearUnits = 120.0;
+    static constexpr double kNearUnits = 10.0;
     static constexpr uint64_t kCacheBytes = 192ull << 20;
     struct Bounds
     {
@@ -275,7 +275,6 @@ private:
         uint64_t frame = 0;      // m_frames of the latest
         uint8_t dropped = 0;     // times kept and then dropped: after kMaxDrops, not kept again
         bool near = false;       // all within kNearUnits of the eye (the player's hands, weapon)
-        bool sky = false;        // around the eye and far on every side but below: a sky dome
     };
     struct CachedDraw
     {
@@ -310,7 +309,7 @@ private:
     // queries test it as they test the frame's draws. Bounded by count, bytes and distance.
     static constexpr uint32_t kKeptCasters = 64, kKeptPerFrame = 4, kKeptAlphaSize = 256;
     static constexpr uint64_t kKeptBytes = 24ull << 20;
-    static constexpr double kKeptRange = 6000.0; // world units from the eye to its bounds
+    static constexpr double kKeptRange = 200.0; // world units from the eye to its bounds
     struct KeptCaster
     {
         std::unique_ptr<Rhi::Buffer> vertices;

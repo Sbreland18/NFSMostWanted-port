@@ -63,3 +63,10 @@ game code, GPU or window. With `-Wall -Wextra` the first-party code gives 159 wa
 `runtime/kernel/imports.cpp`.
 
 The full build adds the two boot tests (docs/phase1-boot.md) and three render tests (docs/phase2-first-frame.md).
+
+## Phase 4
+
+Linux check at d018a6e, reported by the project's Linux thread (Ubuntu 24.04.5, clang 18.1.3, CMake 3.28.3, host-only): 0 warnings,
+14 of 15 tests passed, `xex_unpack_nfsmw` skipped (needs game data). FSR, XeSS and Streamline (Windows only) and NRD (needs CMake
+3.30) are left out. `-Wall -Wextra` on first-party code: 159 warnings, as in Phase 0 (155 missing `pNext` initialisers in
+`vulkan_device.cpp`, 4 unused names in `imports.cpp`). Compiling and unit tests only: no game code, GPU or window.
