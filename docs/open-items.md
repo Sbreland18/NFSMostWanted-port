@@ -5,8 +5,8 @@
 * **Sound in crashes:** the owner heard good sound in their first run, "maybe like a tad off from when crashes
   happened", meaning cars hitting other cars in the opening cutscene. Two causes fixed (phase2-first-frame.md, Cutscene
   clock); the owner has not listened again yet.
-* **Warning lamp drawn as a square:** the lamp on a barrel in the opening cutscene (about 97 to 99 s on the scripted
-  route) shows its whole square texture, without the round cut-out. Next: trace a frame that shows it.
+* **Free roam:** speed with traffic and police is unmeasured; it needs a later save (downtown tracks are locked on a new one).
+* **Vulkan validation layer:** not built, so Vulkan has not been run with it.
 * **Heaviest cutscene shots:** about 52 fps at around 9,000 draws a frame. The render thread is the limit and its time is
   spread thinly (hashing 7%, waiting for the game 13%, nothing else above 5%). Next: record draws on more than one thread.
 * **Opening cutscene sound:** the last crash is still about 0.8 s ahead of the picture; needs a comparison with a console.

@@ -1,4 +1,4 @@
-# Phase 2: first frame (in progress)
+# Phase 2: first frame
 
 2026-12-23, dev PC (RTX 5090, driver 621.47), Direct3D 12, 1280x720, no title patches. Run with `--mute`,
 `UnlockFrameRate = off`, scratch save / mods / config folders and scripted presses.
@@ -108,8 +108,8 @@ cutscene had no gaps; the first wall hit was heard within about 0.05 s of its pi
 
 **Not verified yet**
 
-* Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
-  cutscene; it may be a warning light drawn wrongly.
+* Correctness: nothing was compared with an Xbox 360 or Xenia. The square amber lamp on a barrel in the cutscene
+  looks like the title's own data: its 32x32 DXT1 texture has no transparent texel and its corners are painted.
 * Two logged gaps: "Resolve copy command 3 is not supported yet (cleared only)" and "write to unallocated physical
   0xC0000100".
 * Vulkan was not run with its validation layer (not built here).

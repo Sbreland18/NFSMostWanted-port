@@ -51,8 +51,8 @@ Dev PC, clang-cl 23.1.5, RelWithDebInfo, 2026-12-23.
 
 | Build | Warnings | ctest |
 | :--- | ---: | :--- |
-| Full (`build/main`) | 0 | 18 of 18 passed |
+| Full (`build/main`) | 0 | 21 of 21 passed |
 | Windows host-only (`build/host`) | 0 | 16 of 16 passed |
 | Linux host-only | not run | not run |
 
-The full build adds the two boot tests of docs/phase1-boot.md. Render tests come in Phase 2.
+The full build adds the two boot tests (docs/phase1-boot.md) and three render tests (docs/phase2-first-frame.md).
