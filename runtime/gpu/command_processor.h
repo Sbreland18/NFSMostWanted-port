@@ -35,6 +35,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -270,6 +271,7 @@ private:
     static constexpr uint64_t kFullCheckFrames = 30;
     static constexpr uint32_t kWritebackMaxSize = 512;   // resolves up to 512x512 are written to guest memory
     static constexpr size_t kWritebackMaxPending = 8;     // reads in flight
+    static constexpr uint32_t kWritebackAlways = 64;      // resolves up to 64x64 are read whatever is in flight
     static uint64_t SampledHash(const uint8_t* data, size_t bytes, size_t runs = 64);
     struct GuestTexture
     {
@@ -334,6 +336,9 @@ private:
     {
         double translate_ms = 0, compile_ms = 0, pipeline_ms = 0, wait_ms = 0, compute_ms = 0;
         uint32_t shaders = 0, pipelines = 0, prefetched = 0, compute = 0; // compute: ray tracing, NRD, Photo Mode
+        double texture_ms = 0, texture_mb = 0; // textures loaded: untiling, swapping and upload
+        double buffer_ms = 0;                  // guest buffers made (CreateBuffer)
+        uint32_t buffers = 0;
     } m_work_frame, m_work_total;
     // Vertex shaders being made ahead (PrefetchShader), by microcode hash. GPU thread only; the
     // pool's workers only fill the futures. Declared after everything the jobs use.
@@ -345,7 +350,15 @@ private:
     };
     std::unordered_map<uint64_t, std::future<Prefetched>> m_prefetched;
     WorkerPool m_prefetch_pool{4}; // 8 measured no better: the wait is lead time, not compile throughput
-    uint32_t m_work_logged = 0;
+    uint32_t m_work_logged = 0, m_long_logged = 0;
+    std::chrono::steady_clock::time_point m_last_swap_time{};
+    struct BytesHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view s) const; // XXH3
+    };
+    uint64_t ShaderHash(const uint32_t* microcode, uint32_t dwords);
+    std::unordered_map<std::string, uint64_t, BytesHash, std::equal_to<>> m_shader_hashes; // microcode -> HashDwords
     std::map<uint64_t, uint32_t> m_containers_by_microcode; // microcode hash -> container address
     std::map<uint64_t, Shader> m_shaders;                   // microcode hash -> shader
     uint64_t m_vs = 0, m_ps = 0;                            // currently loaded shaders
@@ -357,6 +370,10 @@ private:
 
     std::unique_ptr<Rhi::Texture> m_rt;                                   // logical eDRAM colour target
     std::unique_ptr<Rhi::Texture> m_depth;                                // logical eDRAM depth-stencil target
+    // Colour target 1, made by the first draw that writes it: the logical target's size (never
+    // m_own_surface's). SecondTarget: whether the draw being set up writes it.
+    std::unique_ptr<Rhi::Texture> m_rt1;
+    bool SecondTarget(const CompiledShader& ps, const Rhi::PipelineDesc& desc);
     bool EnsureTargets();
     // A surface that does not fit the logical target (EnsureTargets: this title's 1600x1600 shadow
     // map) is drawn into a target of its own. While one is selected (m_own_surface) m_rt, m_depth

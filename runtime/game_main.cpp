@@ -51,6 +51,8 @@
 //                      Hold:NAME:SECONDS@S holds a key (SDL name) or a mouse button (Mouse
 //                      Left / Right / Middle) for SECONDS, through the bindings as the keyboard
 //                      and mouse would; Move:DX:DY@S moves the captured mouse by DX, DY counts
+//   --virtual-pad      attach a gamepad of SDL's own that nobody touches, as if one were plugged in
+//                      (with --host-key Pad: it stands in for a real one, e.g. KeyboardSeparate)
 //   --unfocus A,B      act as if the window lost focus A seconds after it opens and got it back
 //                      at B (for checking PauseOnFocusLoss / BackgroundFrameRate in scripted runs)
 //   --config-dir DIR   read and write graphics.ini, bindings.ini and audio.ini in DIR instead of
@@ -188,6 +190,7 @@ int main(int argc, char** argv)
     };
     std::vector<HostMouse> host_mouse; // --host-key Mouse: / Click:
     std::vector<std::pair<uint16_t, double>> host_pad; // --host-key Pad:
+    bool virtual_pad = false;                          // --virtual-pad
     struct HostHold
     {
         double at = 0, seconds = 0;
@@ -204,6 +207,8 @@ int main(int argc, char** argv)
             gpu_validation = std::max(gpu_validation, 1), consumed = 1;
         else if (strcmp(argv[i], "--gpu-based-validation") == 0)
             gpu_validation = 2, consumed = 1;
+        else if (strcmp(argv[i], "--virtual-pad") == 0)
+            virtual_pad = true, consumed = 1;
         else if (strcmp(argv[i], "--config-dir") == 0 && i + 1 < argc)
         {
             config_dir = argv[i + 1];
@@ -489,6 +494,17 @@ int main(int argc, char** argv)
     }
     HostInput input;
     input.Init(presenter.Window(), config_dir + "bindings.ini"); // failures logged
+    if (virtual_pad)
+    {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Virtual test gamepad";
+        if (SDL_AttachVirtualJoystick(&desc) == 0)
+            fprintf(stderr, "--virtual-pad: %s\n", SDL_GetError());
+    }
     Kernel::SetInputProvider(&input);
     Port::AddSettingsOwner(&input); // PC Settings > Controls & Audio
     // Audio output for the XAudio render driver (audio.ini next to the executable: backend,

@@ -30,6 +30,9 @@ AdaptiveTriggers = on
 # The mouse in the game's menus: the row under the cursor is selected, a left click picks it,
 # right click goes back, the wheel moves up and down.
 MenuMouse = on
+# Split Screen with the keyboard and one controller. on: the keyboard is player 1 and the first
+# controller is player 2. off: the keyboard and the first controller are both player 1.
+KeyboardSeparate = off
 # Button prompts in the menus and on screen: auto (the symbols of the gamepad last used:
 # PlayStation for a DualShock 4 or DualSense, Xbox for others), xbox or playstation.
 ButtonPrompts = auto

@@ -119,9 +119,8 @@ AchievementsInPauseMenu = on
 # System Link match can be hosted alone; nothing is sent outside the PC. off: no network
 # (System Link reports "No network connection found."). Xbox LIVE is never available.
 SystemLinkOffline = on
-# Big Bumpin' and Pocketbike Racer: hide the main menu's Xbox LIVE and Leaderboard rows, which
-# lead only to sign-in prompts; the rows below them move up. Applies only while SystemLinkOffline
-# is on (off restores the original menu). off: the main menu as on the Xbox 360. Next start.
+# Hide the main menu's Xbox Live entry, which can only say that Xbox Live is not available.
+# off: the main menu as on the Xbox 360. Next start.
 HideLiveMenuEntries = on
 
 # The game's language: english, french, italian or spanish (the text, menus and subtitles of

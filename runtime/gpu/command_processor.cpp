@@ -19,6 +19,9 @@
 #include <fstream>
 #include <string>
 
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+
 namespace
 {
     constexpr uint32_t PM4_DRAW_INDX = 0x22;
@@ -185,9 +188,28 @@ static bool HasNoExec(const uint32_t* dw, uint32_t dwords)
     return true;
 }
 
+size_t CommandProcessor::BytesHash::operator()(std::string_view s) const
+{
+    return size_t(XXH3_64bits(s.data(), s.size()));
+}
+
+// HashDwords goes byte by byte, and the title loads the same few hundred shaders thousands of
+// times a frame: remembered by the microcode itself, compared in full. GPU thread only.
+uint64_t CommandProcessor::ShaderHash(const uint32_t* microcode, uint32_t dwords)
+{
+    const std::string_view bytes(reinterpret_cast<const char*>(microcode), size_t(dwords) * 4);
+    if (const auto it = m_shader_hashes.find(bytes); it != m_shader_hashes.end())
+        return it->second;
+    const uint64_t hash = HashDwords(microcode, dwords);
+    if (m_shader_hashes.size() >= 8192) // not expected: a title that writes new microcode all the time
+        m_shader_hashes.clear();
+    m_shader_hashes.emplace(std::string(bytes), hash);
+    return hash;
+}
+
 void CommandProcessor::LoadShader(bool pixel, const uint32_t* microcode, uint32_t dwords, uint32_t source)
 {
-    const uint64_t hash = HashDwords(microcode, dwords);
+    const uint64_t hash = ShaderHash(microcode, dwords);
     auto [it, inserted] = m_shaders.try_emplace(hash);
     if (inserted)
     {
@@ -225,7 +247,7 @@ void CommandProcessor::PrefetchShader(bool pixel, uint32_t guest, uint32_t dword
     if (pixel || m_device == nullptr || dwords == 0 || dwords > 0x4000)
         return;
     auto microcode = ReadGuestDwords(guest, dwords);
-    const uint64_t hash = HashDwords(microcode.data(), dwords);
+    const uint64_t hash = ShaderHash(microcode.data(), dwords);
     if (m_prefetched.count(hash) != 0 || m_compiled.count({false, hash, 0, 0xFF}) != 0)
         return;
     auto task = std::make_shared<std::packaged_task<Prefetched()>>([device = m_device, microcode = std::move(microcode)] {
@@ -676,6 +698,17 @@ void CommandProcessor::EndFrame(uint64_t swap_index)
                 w.pipelines, w.pipeline_ms, w.compute, w.compute_ms, t.shaders, t.translate_ms + t.compile_ms + t.wait_ms, t.pipelines,
                 t.pipeline_ms, t.compute, t.compute_ms);
     }
+    // Frames of over 50 ms, with what this thread did in them (first 200 logged).
+    const auto swap_time = std::chrono::steady_clock::now();
+    const double frame_ms = std::chrono::duration<double, std::milli>(swap_time - m_last_swap_time).count();
+    if (m_last_swap_time != std::chrono::steady_clock::time_point{} && frame_ms > 50 && m_long_logged < 200)
+    {
+        m_long_logged++;
+        LOG_GPU(INFO, "Long frame %llu: %.0f ms, %u draws; %u textures (%.1f MB) %.1f ms, %u buffers made %.1f ms, shaders and pipelines %.1f ms",
+                static_cast<unsigned long long>(m_frames), frame_ms, m_frame.draws, m_frame.texture_uploads, w.texture_mb,
+                w.texture_ms, w.buffers, w.buffer_ms, work_ms);
+    }
+    m_last_swap_time = swap_time;
     m_work_frame = {};
     m_frame = {};
     m_draw_in_frame = 0;

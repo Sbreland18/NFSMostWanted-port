@@ -294,6 +294,7 @@ namespace
         D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
         uint32_t size = 0;
         bool stream_output = false; // CreateStreamOutputBuffer: the filled-size counter is at offset size
+        int32_t pool_class = -1;    // CreatePooledBuffer: the free list the resource goes back to
     };
 
     class D3D12Pipeline final : public Rhi::Pipeline
@@ -3643,6 +3644,55 @@ namespace
             return b;
         }
 
+        // Placed in shared 32 MB heaps, in sizes of 64 KB (D3D12's placement alignment) times a
+        // power of two, and kept for reuse once the GPU is done with them. A resource of its own
+        // for each took 0.16 ms to make and 0.08 ms to release: a camera cut that made 2,000
+        // buffers stalled for 340 ms, and dropping as many later for 200 ms.
+        std::unique_ptr<Rhi::Buffer> CreatePooledBuffer(uint32_t size, const char* name) override
+        {
+            int32_t c = 0;
+            while (c < kPoolClasses && (uint64_t(kPoolUnit) << c) < size)
+                c++;
+            if (c == kPoolClasses)
+                return CreateBuffer(size, name);
+            auto b = std::make_unique<D3D12Buffer>();
+            b->owner = m_self;
+            b->size = size;
+            b->pool_class = c;
+            if (std::vector<ComPtr<ID3D12Resource>>& free = m_pool_free[c]; !free.empty())
+            {
+                b->resource = std::move(free.back());
+                free.pop_back();
+                return b; // in COMMON: buffers decay to it when the commands that used them finish
+            }
+            const uint64_t bytes = uint64_t(kPoolUnit) << c;
+            if (m_pool_heaps.empty() || m_pool_used + bytes > kPoolHeap)
+            {
+                D3D12_HEAP_DESC hd{};
+                hd.SizeInBytes = kPoolHeap;
+                hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+                hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+                hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS | D3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
+                ComPtr<ID3D12Heap> heap;
+                if (!Check(m_device->CreateHeap(&hd, IID_PPV_ARGS(&heap)), "CreateHeap (pooled buffers)"))
+                    return nullptr;
+                heap->SetName(L"pooled buffers");
+                m_pool_heaps.push_back(std::move(heap));
+                m_pool_used = 0;
+                if (m_pool_heaps.size() % 16 == 0)
+                    LOG_GPU(INFO, "D3D12: pooled buffers use %llu MB", static_cast<unsigned long long>(m_pool_heaps.size() * (kPoolHeap >> 20)));
+            }
+            D3D12_RESOURCE_DESC rd = BufferDesc(bytes);
+            rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS; // as CreateBuffer
+            if (!Check(m_device->CreatePlacedResource(m_pool_heaps.back().Get(), m_pool_used, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                      IID_PPV_ARGS(&b->resource)),
+                       "CreatePlacedResource (pooled buffer)"))
+                return nullptr;
+            m_pool_used += bytes;
+            b->resource->SetName(L"pooled buffer");
+            return b;
+        }
+
         void CopyBuffer(Rhi::Buffer& dst, uint32_t dst_offset, Rhi::Buffer& src, uint32_t src_offset, uint32_t size) override
         {
             Census("copy");
@@ -4162,13 +4212,14 @@ namespace
 
         // A buffer resource the GPU may still use (a grown acceleration structure's old one, a
         // destroyed buffer's).
-        void RetireResource(ComPtr<ID3D12Resource> resource)
+        void RetireResource(ComPtr<ID3D12Resource> resource, int32_t pool_class = -1)
         {
             if (resource == nullptr)
                 return;
             Retired r;
             r.fence_value = m_fence_counter + 1;
             r.resource = std::move(resource);
+            r.pool_class = pool_class;
             m_retired.push_back(std::move(r));
         }
 
@@ -4179,12 +4230,26 @@ namespace
             ComPtr<ID3D12Resource> resource;
             std::vector<uint32_t> srv;
             int32_t rtv = -1, dsv = -1;
+            int32_t pool_class = -1; // back to CreatePooledBuffer's free list
         };
         void FreeRetired()
         {
             const uint64_t done = m_fence->GetCompletedValue();
+            const auto t0 = std::chrono::steady_clock::now();
+            struct Report // releases that held a frame up
+            {
+                std::chrono::steady_clock::time_point t0;
+                size_t freed = 0;
+                ~Report()
+                {
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    if (ms > 5)
+                        LOG_GPU(INFO, "D3D12: releasing %zu resources took %.1f ms", freed, ms);
+                }
+            } report{t0};
             while (!m_retired.empty() && m_retired.front().fence_value <= done)
             {
+                report.freed++;
                 Retired& r = m_retired.front();
                 for (uint32_t i : r.srv)
                     m_free_srv.push_back(int32_t(i));
@@ -4192,6 +4257,8 @@ namespace
                     m_free_rtv.push_back(r.rtv);
                 if (r.dsv >= 0)
                     m_free_dsv.push_back(r.dsv);
+                if (r.pool_class >= 0)
+                    m_pool_free[r.pool_class].push_back(std::move(r.resource));
                 m_retired.pop_front();
             }
         }
@@ -5130,6 +5197,12 @@ namespace
         ComPtr<ID3D12Fence> m_fence;
         HANDLE m_fence_event = nullptr;
         std::shared_ptr<D3D12Device*> m_self = std::make_shared<D3D12Device*>(this); // textures' owner link
+        // CreatePooledBuffer. The heaps come first: they outlive the resources placed in them.
+        static constexpr uint32_t kPoolUnit = 64 * 1024, kPoolHeap = 32u << 20;
+        static constexpr int32_t kPoolClasses = 7; // 64 KB to 4 MB
+        std::vector<ComPtr<ID3D12Heap>> m_pool_heaps;
+        uint64_t m_pool_used = 0; // of the last heap
+        std::vector<ComPtr<ID3D12Resource>> m_pool_free[kPoolClasses];
         std::deque<Retired> m_retired;                       // destroyed textures the GPU may still use
         std::vector<int32_t> m_free_srv, m_free_rtv, m_free_dsv; // their descriptor slots, free again
         ComPtr<ID3D12QueryHeap> m_timestamps;
@@ -5235,7 +5308,7 @@ D3D12Buffer::~D3D12Buffer()
     {
         if ((*device)->IsStreamOutput(*this))
             (*device)->SetStreamOutputNone();
-        (*device)->RetireResource(std::move(resource));
+        (*device)->RetireResource(std::move(resource), pool_class);
     }
 }
 

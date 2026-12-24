@@ -105,6 +105,7 @@ namespace
     uint32_t g_context_base = 0;
     std::array<std::unique_ptr<HostContext>, kContextCount> g_contexts;
     bool g_kicked = false;
+    std::chrono::steady_clock::time_point g_kick_time{}; // first kick not yet served
 
     ContextData Load(uint32_t addr)
     {
@@ -437,13 +438,32 @@ namespace
 
     void WorkerMain()
     {
+        using Clock = std::chrono::steady_clock;
+        using Ms = std::chrono::duration<double, std::milli>;
         std::unique_lock lock(g_mutex);
+        double longest_pass = 0, longest_wait = 0; // for the log line every 10 s
+        auto logged = Clock::now();
         for (;;)
         {
+            const auto pass_start = Clock::now();
+            if (g_kick_time != Clock::time_point{})
+            {
+                longest_wait = std::max(longest_wait, Ms(pass_start - g_kick_time).count());
+                g_kick_time = {};
+            }
             bool did_work = false;
             for (uint32_t i = 0; i < kContextCount; ++i)
                 if (g_contexts[i] && g_contexts[i]->allocated)
                     did_work = Work(i) || did_work;
+            const auto pass_end = Clock::now();
+            longest_pass = std::max(longest_pass, Ms(pass_end - pass_start).count());
+            if (pass_end - logged > std::chrono::seconds(10))
+            {
+                LOG_AUDIO(INFO, "XMA decoder, last 10 s: longest pass %.1f ms, longest wait after a kick %.1f ms",
+                          longest_pass, longest_wait);
+                longest_pass = longest_wait = 0;
+                logged = pass_end;
+            }
             if (!did_work)
             {
                 // The title frees ring space without telling the hardware; poll it.
@@ -456,6 +476,8 @@ namespace
     void Kick()
     {
         g_kicked = true;
+        if (g_kick_time == std::chrono::steady_clock::time_point{})
+            g_kick_time = std::chrono::steady_clock::now();
         g_wake.notify_one();
     }
 

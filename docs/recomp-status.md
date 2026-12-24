@@ -51,7 +51,7 @@ Dev PC, clang-cl 23.1.5, RelWithDebInfo, 2026-12-23.
 
 | Build | Warnings | ctest |
 | :--- | ---: | :--- |
-| Full (`build/main`) | 0 | 18 of 18 passed |
+| Full (`build/main`) | 0 | 21 of 21 passed |
 | Windows host-only (`build/host`) | 0 | 16 of 16 passed |
 | Linux host-only (cloud) | 0 | 15 of 16 passed, 1 skipped (`xex_unpack_nfsmw`, needs the game data) |
 
@@ -62,4 +62,4 @@ game code, GPU or window. With `-Wall -Wextra` the first-party code gives 159 wa
 `-Wmissing-field-initializers` in `runtime/gpu/vulkan/vulkan_device.cpp` and 4 unused names in
 `runtime/kernel/imports.cpp`.
 
-The full build adds the two boot tests of docs/phase1-boot.md. Render tests come in Phase 2.
+The full build adds the two boot tests (docs/phase1-boot.md) and three render tests (docs/phase2-first-frame.md).

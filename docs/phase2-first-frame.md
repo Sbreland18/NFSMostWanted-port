@@ -1,4 +1,4 @@
-# Phase 2: first frame (in progress)
+# Phase 2: first frame
 
 2026-12-23, dev PC (RTX 5090, driver 621.47), Direct3D 12, 1280x720, no title patches. Run with `--mute`,
 `UnlockFrameRate = off`, scratch save / mods / config folders and scripted presses.
@@ -26,7 +26,7 @@ the PC, RTX 5090: 53.7 and 58.5 fps in two 10 s windows (100 to 115 s); the city
 is still the limit.
 
 **Gamma ramp:** the title's ramp (`sub_82458C20`: `65535 * (i / 255) ^ 0.81`, then the D3D library's BT.709
-conversion) is applied when the frame is presented, on D3D12 and in the Vulkan code (Vulkan not run). It maps 32 to
+conversion) is applied when the frame is presented, on D3D12 and in the Vulkan code (run later, see below). It maps 32 to
 32, 64 to 68 and 128 to 134 of 255: a small lift in the midtones.
 
 **Controls, checked in the first race** with scripted input on a virtual pad and through the keyboard bindings, from
@@ -61,10 +61,55 @@ show the same picture as D3D12 by eye, fixes included.
 **D3D12 debug layer** (`--gpu-validation`, same route, 112 s): only ID 989 (CheckFeatureSupport is superseded),
 reported at start-up; no other message.
 
+**Cutscene clock** (`patches/nfsmw/cutscene_clock.cpp`): the title drops time on slow frames in two places, while the
+cutscene's soundtrack plays on. `sub_823C6500` caps a frame at 7/60 s in a cutscene (4/60 s while driving), and
+`sub_823A20C0` runs at most 6 steps of 1/60 s a frame. In a cutscene the hooks raise the first limit to 30/60 s and run the
+steps left over; driving is unchanged. Checked on the career opening (RTX 5090, D3D12):
+
+* Before: the last crash was heard about 1.2 to 1.9 s before its picture, more when the frame rate was lower.
+* After: 0.07 s dropped in 47.8 s, 62 steps caught up, normal limits back when the race starts.
+* The crash is still heard roughly 0.8 s before the explosion is seen. The soundtrack is 48 kHz by its header, and the
+  scene's slow motion follows a curve in its own data, so this may be how the scene was made. It was not compared with a
+  console.
+
+**Hitches at camera cuts** (`CreatePooledBuffer`, D3D12): each cached guest vertex or index buffer was a committed
+resource, 0.16 ms to make and 0.08 ms to release. A cut makes up to about 2,200 and the cleanup every 60 frames drops up to
+2,500, so frames of 50 to 400 ms followed. They are now placed in shared 32 MB heaps and reused. Vulkan already
+sub-allocates (VMA). Same route, RTX 5090, frames over 50 ms during the cutscene: about 45 before, 2 after (52 and 57 ms in the
+log; the game's own longest frame 73 ms), and no steps to catch up. The log's "Long frame" lines show what such a frame did.
+The pool passed 512 MB in the cutscene and is not trimmed. With `--gpu-validation` the cutscene gave only the ID 989
+messages already seen at start-up.
+
+**Render thread speed:** three changes that give the same results as before. `PhysicalToGuest` remembers the allocations it
+found (until any allocation or free; covered by `guest_memory_test`), guest bytes are hashed with AVX2 when the CPU has it
+(`fast_hash_avx2.cpp`), and shader hashes are remembered (`ShaderHash`). Cutscene, 10 s averages, one run before and two
+after: 48.6 to 52.4 and 52.3 fps in the heaviest stretch (about 9,000 draws a frame), 56.7 to 59.2 later, 60.0 at the end.
+
+**Races burnt out to white, magenta ground.** Three faults, found in a Custom Race (Ironwood Estates):
+
+* *Exposure stuck.* The title averages a 64x64 brightness image on the CPU (`sub_82223308`) and sets
+  exposure = 2 x 0.14 / (0.001 + adapted average) (`sub_82224380`: `fmuls f12,f0,f13` / `fdivs f10,f12,f11`). Our read-back
+  of small resolves allowed 8 in flight; the reflection cube and the glow filled it, so in a race that image was dropped
+  every frame and the exposure stayed at whatever loading left (2.29, 2.36 and 4.59 in three runs). Images up to 64x64 are now
+  always read (`kWritebackAlways`). The exposure now moves between about 1 and 2.2 on the same drive.
+* *Colour target 1.* The bright pass (PS 50F521F71271A67B, `RB_COLOR_MASK` FF) writes two targets and the glow is blurred from
+  the second, which was not resolved: old memory was blurred instead. Target 1 is now drawn and resolved (`SecondTarget`);
+  unblended, full-mask draws to the logical target only, others are logged.
+* *Shader translator.* `setp_inv` left the predicate counter at 1 instead of 0 when it was 1 (Xenia's `ucode.h`), so nested
+  "else" blocks were skipped. The ground's shader (PS 7F0B1ED2C6548F9E) showed raw inputs as magenta. Fixed in the XenosRecomp
+  fork.
+
+**Render tests:** `nfsmw_title_screen_renders` (swap 900), `nfsmw_level_renders` and `nfsmw_level_renders_vulkan` (Custom Race,
+swap 3800). Thresholds: 20,000 colours and 50% lit. Measured on an RTX 5090: 118,589 / 69.9%, 108,734 / 77.7% and
+110,006 / 78.4%. They prove that a picture is drawn, not that it is right. By eye, D3D12 and Vulkan match in that race.
+
+**Sound output:** new log lines every 10 s count output gaps and late decoding. A race with several wall hits and the
+cutscene had no gaps; the first wall hit was heard within about 0.05 s of its picture.
+
 **Not verified yet**
 
-* Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
-  cutscene; it may be a warning light drawn wrongly.
-* Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
+* Correctness: nothing was compared with an Xbox 360 or Xenia. The square amber lamp on a barrel in the cutscene
+  looks like the title's own data: its 32x32 DXT1 texture has no transparent texel and its corners are painted.
+* Two logged gaps: "Resolve copy command 3 is not supported yet (cleared only)" and "write to unallocated physical
   0xC0000100".
-* Vulkan was not run with its validation layer (not built here). The render tests are not written.
+* Vulkan was not run with its validation layer (not built here).

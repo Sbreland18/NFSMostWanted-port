@@ -4,6 +4,7 @@
 
 #include <ppc_context.h>
 
+#include <atomic>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -41,6 +42,7 @@ namespace
     GuestMemory::XexTls g_xex_tls;
     GuestMemory::XexImage g_xex_image;
     std::map<uint32_t, uint32_t> g_physical_views; // physical start -> view base
+    std::atomic<uint32_t> g_physical_changes{1};   // raised by every physical allocation and free
 
     uint32_t BE32(const uint8_t* p)
     {
@@ -384,12 +386,14 @@ namespace GuestMemory
             return 0;
         std::lock_guard lock(g_views_mutex);
         g_physical_views[phys] = view_base;
+        g_physical_changes.fetch_add(1, std::memory_order_release);
         return view_base + phys - view_offset;
     }
 
     uint32_t PhysicalFree(uint32_t guest_addr)
     {
         const uint32_t size = g_physical.Free(GuestToPhysical(guest_addr));
+        g_physical_changes.fetch_add(1, std::memory_order_release);
         if (size != 0)
             memset(g_base + guest_addr, 0, size);
         return size;
@@ -402,6 +406,17 @@ namespace GuestMemory
 
     uint32_t PhysicalToGuest(uint32_t phys)
     {
+        // The GPU thread asks this several times a draw: each thread remembers the allocation last
+        // found for each megabyte (hashed), until any allocation or free.
+        struct Known
+        {
+            uint32_t changes = 0, start = 0, size = 0, view = 0;
+        };
+        thread_local Known known[64];
+        const uint32_t changes = g_physical_changes.load(std::memory_order_acquire); // before the look-up
+        Known& k = known[(phys >> 20) & 63];
+        if (k.changes == changes && phys - k.start < k.size)
+            return k.view + phys - (k.view == 0xE0000000 ? 0x1000 : 0);
         uint32_t start = 0, size = 0;
         if (!g_physical.Find(phys, &start, &size))
             return 0;
@@ -409,6 +424,7 @@ namespace GuestMemory
         auto it = g_physical_views.find(start);
         if (it == g_physical_views.end())
             return 0;
+        k = {changes, start, size, it->second};
         return it->second + phys - (it->second == 0xE0000000 ? 0x1000 : 0);
     }
 

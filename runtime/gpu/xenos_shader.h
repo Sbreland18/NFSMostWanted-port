@@ -19,6 +19,7 @@ namespace XenosShader
         std::vector<MicrocodeVertexFetch> vertex_fetches; // vertex shaders: TEXCOORDn inputs
         std::vector<uint32_t> texture_fetches;            // texture fetch constants read (sampler sN = constant N)
         bool samples_cube = false;                        // pixel shaders: samples a cube map (tfetchCube)
+        bool second_colour = false;                       // pixel shaders: writes colour target 1 (oC1)
     };
 
     // interpolator_count: pixel shaders only (registers r0..r[n-1] receive TEXCOORD0..n-1).

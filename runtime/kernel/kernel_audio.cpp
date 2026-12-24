@@ -77,6 +77,10 @@ namespace
         constexpr auto kFramePeriod = std::chrono::nanoseconds(1'000'000'000ull * Kernel::kAudioFrameSamples / Kernel::kAudioSampleRate);
         auto next = std::chrono::steady_clock::now();
         bool logged_no_sink = false;
+        // Health of the output, logged with the callback count: how often the sink had played
+        // everything queued (a gap in the sound), and the slowest callback (a frame lasts 5.3 ms).
+        uint64_t drained = 0, slow = 0;
+        double slowest_ms = 0;
         while (client.active.load())
         {
             if (Kernel::GamePaused())
@@ -104,8 +108,11 @@ namespace
             Kernel::AudioSink* sink = g_sink.load();
             if (sink != nullptr)
             {
-                if (sink->WaitForSpace(kQueuedFrames, 100) >= kQueuedFrames)
+                const uint32_t queued = sink->WaitForSpace(kQueuedFrames, 100);
+                if (queued >= kQueuedFrames)
                     continue;
+                if (queued == 0 && client.callbacks.load() > kQueuedFrames)
+                    ++drained;
             }
             else
             {
@@ -126,11 +133,21 @@ namespace
             ctx.r3.u64 = client.wrapped_arg;
             ctx.ctr.u64 = client.callback; // as a bctrl would leave it (--trace-lr relies on ctr)
             PPCFunc* fn = PPC_LOOKUP_FUNC(base, client.callback);
+            const auto called = std::chrono::steady_clock::now();
             fn(ctx, base);
+            const auto took = std::chrono::steady_clock::now() - called;
+            slowest_ms = std::max(slowest_ms, std::chrono::duration<double, std::milli>(took).count());
+            slow += took > kFramePeriod;
             const uint64_t n = client.callbacks.fetch_add(1) + 1;
-            if (n == 1 || n % 18750 == 0) // first call, then every ~100 s
-                LOG_AUDIO(INFO, "Render-driver client %u: callback #%llu, %llu frames submitted", index,
-                          static_cast<unsigned long long>(n), static_cast<unsigned long long>(client.frames.load()));
+            if (n == 1 || n % 1875 == 0) // first call, then every ~10 s
+            {
+                LOG_AUDIO(INFO, "Render-driver client %u: callback #%llu, %llu frames submitted; since the last line: "
+                          "output ran dry %llu times, %llu callbacks over 5.3 ms, slowest %.1f ms", index,
+                          static_cast<unsigned long long>(n), static_cast<unsigned long long>(client.frames.load()),
+                          static_cast<unsigned long long>(drained), static_cast<unsigned long long>(slow), slowest_ms);
+                drained = slow = 0;
+                slowest_ms = 0;
+            }
         }
         LOG_AUDIO(INFO, "Render-driver client %u thread exits", index);
     }

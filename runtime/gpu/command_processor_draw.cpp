@@ -36,6 +36,10 @@
 #define XXH_INLINE_ALL
 #include <xxhash.h>
 
+#include <SDL3/SDL_cpuinfo.h>
+
+uint64_t GuestHashAvx2(const uint8_t* data, size_t bytes); // fast_hash_avx2.cpp
+
 #ifdef _WIN32
 // kernel32 (DrawMarkersWanted); declared here rather than through windows.h, whose ERROR macro
 // would clash with LOG_GPU(ERROR, ...).
@@ -115,6 +119,13 @@ namespace
             return {}; // the target has the picture's aspect
         const float target = width / height, picture = float(w) / float(h);
         return target > picture ? PictureFit{picture / target, 1.0f} : PictureFit{1.0f, target / picture};
+    }
+
+    // XXH3 of guest bytes, with AVX2 where the CPU has it (the same value either way).
+    uint64_t GuestHash(const uint8_t* data, size_t bytes)
+    {
+        static const bool avx2 = SDL_HasAVX2();
+        return avx2 && bytes > 240 ? GuestHashAvx2(data, bytes) : XXH3_64bits(data, bytes); // up to 240 bytes XXH3 is scalar
     }
 
     // GPU endian swap (xenos.h Endian: 0 none, 1 8in16, 2 8in32, 3 16in32) as the XOR that
@@ -348,11 +359,11 @@ uint64_t CommandProcessor::SampledHash(const uint8_t* data, size_t bytes, size_t
     constexpr size_t kMaxRuns = 64, kRun = 64;
     runs = std::clamp<size_t>(runs, 2, kMaxRuns);
     if (bytes <= runs * kRun)
-        return XXH3_64bits(data, bytes);
+        return GuestHash(data, bytes);
     uint8_t sample[kMaxRuns * kRun];
     for (size_t i = 0; i < runs; i++)
         memcpy(sample + i * kRun, data + i * (bytes - kRun) / (runs - 1), kRun);
-    return XXH3_64bits(sample, runs * kRun);
+    return GuestHash(sample, runs * kRun);
 }
 
 // Guest buffer cache: a GPU copy of guest bytes (endian-swapped or converted), kept in chunks.
@@ -368,7 +379,10 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
 {
     if (e.buffer == nullptr || e.buffer->Size() != buffer_size)
     {
-        e.buffer = m_device->CreateBuffer(buffer_size, name);
+        const auto t0 = std::chrono::steady_clock::now();
+        e.buffer = m_device->CreatePooledBuffer(buffer_size, name);
+        m_work_frame.buffer_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        m_work_frame.buffers++;
         e.chunks.assign(chunks, {});
         if (e.buffer == nullptr)
             return false;
@@ -407,7 +421,7 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
             flush();
             continue;
         }
-        const uint64_t hash = XXH3_64bits(src.data, src.bytes);
+        const uint64_t hash = GuestHash(src.data, src.bytes);
         if (!k.uploaded)
         {
             const uint64_t spread = c % kFullCheckFrames;
@@ -1107,6 +1121,10 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         }
     }
 
+    const bool second = !motion && SecondTarget(ps, desc);
+    if (second)
+        desc.second_format = m_rt1->GetFormat();
+
     std::string& key = m_pipeline_key;
     key.clear();
     Append(key, desc.vertex_shader);
@@ -1424,6 +1442,8 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         memcpy(&previous[1024], params, sizeof(params));
         m_device->SetConstants(Rhi::ConstantBlock::Previous, previous, sizeof(previous));
     }
+    else if (second)
+        m_device->SetRenderTargets(*m_rt, *m_rt1, m_depth.get());
     else
         m_device->SetRenderTarget(*m_rt, m_depth.get());
     m_device->SetViewport(0.0f, 0.0f, RW, RH);
@@ -2005,7 +2025,7 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         const uint64_t sampled = SampledHash(src, bytes);
         if (gt.uploaded && !gt.dynamic && sampled == gt.sampled && m_frames < gt.full_frame + kFullCheckFrames)
             return bound();
-        const uint64_t hash = XXH3_64bits(src, bytes);
+        const uint64_t hash = GuestHash(src, bytes);
         gt.full_frame = m_frames;
         gt.sampled = sampled;
         if (gt.uploaded && hash == gt.hash)
@@ -2019,6 +2039,13 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         gt.hash = hash;
         gt.uploaded = true;
         m_frame.texture_uploads++;
+        struct Timed // the load's time, however it ends (the "Long frame" log line)
+        {
+            ShaderWork& work;
+            std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+            ~Timed() { work.texture_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+        } timed{m_work_frame};
+        m_work_frame.texture_mb += double(bytes) / 1048576;
         const uint32_t x_or = EndianXor(endian);
         std::vector<uint8_t> texels(size_t(blocks_w) * blocks_h * bpp);
         for (uint32_t z = 0; z < slices; z++)
@@ -2206,7 +2233,10 @@ void CommandProcessor::RequestResolveWriteback(ResolvedTexture& rt, uint32_t bas
     for (const ResolveWriteback& w : m_writebacks)
         if (w.base == base)
             return; // the read in flight is replaced by the next resolve's
-    if (m_writebacks.size() >= kWritebackMaxPending)
+    // The limit is for the larger images (a race resolves the reflection cube's six faces and the
+    // glow's steps every frame, which filled it); the little ones are what a CPU reads. This title
+    // sets its exposure from a 64x64 one (sub_822234F0) late in the frame, and it was always dropped.
+    if (m_writebacks.size() >= kWritebackMaxPending && (pitch > kWritebackAlways || height > kWritebackAlways))
         return;
     const uint64_t ticket = m_device->RequestRead(*rt.texture);
     if (ticket == 0)
@@ -2329,7 +2359,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     const uint32_t pitch = dest_pitch & 0x3FFF, height = dest_height == 0 ? 0 : dest_height + uint32_t(std::max(0, -wy));
     // A full-size resolve of a scene drawn at the render resolution (see ScaledDraw) reads and
     // clears the scaled rectangle; the destination texture stays logical-size.
-    const bool scaled = m_scaled && m_scaled_drawn && !m_scene_resolved && pitch == RenderWidth() && height == RenderHeight();
+    const bool scaled = (copy_control & 7) != 1 && m_scaled && m_scaled_drawn && !m_scene_resolved && pitch == RenderWidth() && height == RenderHeight();
     const Rhi::Rect read_rect = scaled ? ScaleRect(rect) : rect;
 
     // Copies not supported yet still clear: the clear is independent of the copy (Xenia's
@@ -2340,7 +2370,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     bool supported = true;
     const uint32_t source = copy_control & 7, command = (copy_control >> 20) & 3;
     const bool depth = source == 4;
-    if (source != 0 && !depth)
+    if (source != 0 && !depth && !(source == 1 && m_rt1 != nullptr && !m_own_surface))
     {
         LogOnce("Resolve from colour target %u is not supported yet (cleared only)", source);
         supported = false;
@@ -2508,7 +2538,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     }
     else
     {
-        m_device->CopyTexture(*rt.texture, uint32_t(lx0), uint32_t(ly0), *m_rt, uint32_t(lx0), uint32_t(ly0), uint32_t(lx1 - lx0),
+        m_device->CopyTexture(*rt.texture, uint32_t(lx0), uint32_t(ly0), source == 1 ? *m_rt1 : *m_rt, uint32_t(lx0), uint32_t(ly0), uint32_t(lx1 - lx0),
                               uint32_t(ly1 - ly0));
         if (pitch == RenderWidth() && height == RenderHeight())
         {
@@ -3740,7 +3770,13 @@ void CommandProcessor::ClearAfterResolve(uint32_t copy_control, const Rhi::Rect&
             LogOnce("Colour clear 0x%08X for render target format %u treated as 8_8_8_8", v, format);
         const float rgba[4] = {float(v & 0xFF) / 255.0f, float((v >> 8) & 0xFF) / 255.0f, float((v >> 16) & 0xFF) / 255.0f,
                                float(v >> 24) / 255.0f};
-        m_device->ClearTexture(*m_rt, rgba, &rect);
+        if ((copy_control & 7) == 1) // the target the copy was from, as Xenia
+        {
+            if (m_rt1 != nullptr)
+                m_device->ClearTexture(*m_rt1, rgba, &rect);
+        }
+        else
+            m_device->ClearTexture(*m_rt, rgba, &rect);
         if (m_own_surface) // the same eDRAM as the surfaces drawn next, which rely on this clear
             m_device->ClearTexture(*m_other_rt, rgba);
     }
@@ -3810,6 +3846,38 @@ bool CommandProcessor::EnsureTargets()
     }
     m_device->ClearDepth(*m_depth, 1.0f, 0);
     return SelectSurface();
+}
+
+// RB_COLOR_MASK bits 4-7 with a pixel shader that exports colour 1: this title's bright pass
+// (PS 50F521F71271A67B, RB_COLOR_MASK 000000FF) writes the small copy of the picture and, in
+// target 1, the bright parts its bloom is blurred from; both are then resolved.
+bool CommandProcessor::SecondTarget(const CompiledShader& ps, const Rhi::PipelineDesc& desc)
+{
+    const uint32_t mask = (R(Reg::RB_COLOR_MASK) >> 4) & 0xF;
+    if (mask == 0 || desc.write_mask == 0 || !ps.translation.second_colour)
+        return false;
+    if (mask != 0xF || desc.blend || m_own_surface)
+    {
+        LogOnce("Colour target 1 written with mask %X, blend %u, own surface %u: not supported yet (target 0 only)", mask, unsigned(desc.blend),
+                unsigned(m_own_surface));
+        return false;
+    }
+    if (m_rt1 == nullptr)
+    {
+        Rhi::TextureDesc td;
+        td.width = RenderWidth();
+        td.height = RenderHeight();
+        td.format = Rhi::Format::R8G8B8A8_UNORM;
+        td.render_target = true;
+        td.name = "eDRAM colour 1 (logical)";
+        m_rt1 = m_device->CreateTexture(td);
+        if (m_rt1 == nullptr)
+            return false;
+        const float zero[4] = {0, 0, 0, 0};
+        m_device->ClearTexture(*m_rt1, zero);
+        LOG_GPU(INFO, "Colour target 1: in use (pixel shader %016llX)", static_cast<unsigned long long>(m_ps));
+    }
+    return true;
 }
 
 uint32_t CommandProcessor::TargetWidth() const { return m_own_surface ? m_rt->Width() : RenderWidth(); }

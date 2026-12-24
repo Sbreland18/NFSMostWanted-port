@@ -748,7 +748,7 @@ void HostInput::Update()
         ApplyBindings(std::move(*changed));
     const uint64_t now_ns = SDL_GetTicksNS();
     const float seconds = m_last_update_ns == 0 ? 0.0f : std::min(0.1f, float(now_ns - m_last_update_ns) * 1e-9f);
-    const Kernel::PadState keyboard_mouse = ReadKeyboardMouse(now_ns);
+    Kernel::PadState keyboard_mouse = ReadKeyboardMouse(now_ns);
     m_last_update_ns = now_ns;
     std::array<Kernel::PadState, kUsers> gamepads{};
     for (uint32_t user = 0; user < kUsers; user++)
@@ -764,7 +764,7 @@ void HostInput::Update()
     if (m_menu_buttons != 0)
     {
         if (now_ns < m_menu_until_ns)
-            gamepads[0].buttons |= m_menu_buttons;
+            (m_bindings.keyboard_separate ? keyboard_mouse : gamepads[0]).buttons |= m_menu_buttons;
         else
             m_menu_buttons = 0;
     }
@@ -827,11 +827,14 @@ void HostInput::Update()
     }
     const bool photo = active || m_photo_release;
     std::lock_guard lock(m_mutex);
+    // KeyboardSeparate: gamepad n is user n + 1, and user 0 has the keyboard alone.
+    const uint32_t shift = m_bindings.keyboard_separate ? 1 : 0;
     for (uint32_t user = 0; user < kUsers; user++)
     {
         Kernel::PadState s;
-        if ((m_pads[user] != nullptr || user == 0) && !photo) // user 0: also --host-key Pad: with no pad
-            s = gamepads[user];
+        SDL_Gamepad* const pad = user >= shift ? m_pads[user - shift] : nullptr;
+        if ((pad != nullptr || user == shift) && !photo) // the first: also --host-key Pad: with no pad
+            s = gamepads[user - shift];
         if (user == 0 && !photo)
         {
             s.buttons |= keyboard_mouse.buttons;
@@ -842,22 +845,22 @@ void HostInput::Update()
             s.thumb_rx = Merge(s.thumb_rx, keyboard_mouse.thumb_rx);
             s.thumb_ry = Merge(s.thumb_ry, keyboard_mouse.thumb_ry);
         }
-        m_connected[user] = user == 0 || m_pads[user] != nullptr; // user 0 always has the keyboard
-        m_state[user] = m_connected[user] ? s : Kernel::PadState{};
+        m_connected[user] = user == 0 || pad != nullptr; // user 0 always has the keyboard
+        m_state[user] = m_connected[user] || user == shift ? s : Kernel::PadState{};
         if (m_connected[user])
             QueueKeystrokes(user, s, now_ns);
         // Vibration requested by the guest, applied here on the main thread. A rumble lasts at
         // most its duration, so a held request is renewed every 5 s.
-        if (m_pads[user] != nullptr &&
+        if (pad != nullptr &&
             (m_vibration[user] != m_applied_vibration[user] || (m_vibration[user] != 0 && now_ns - m_vibration_ns[user] > 5'000'000'000ull)))
         {
-            SDL_RumbleGamepad(m_pads[user], uint16_t(m_vibration[user] >> 16), uint16_t(m_vibration[user]), 10000);
+            SDL_RumbleGamepad(pad, uint16_t(m_vibration[user] >> 16), uint16_t(m_vibration[user]), 10000);
             m_applied_vibration[user] = m_vibration[user];
             m_vibration_ns[user] = now_ns;
         }
         // DualSense triggers: resistance while the game has focus, vibrating while it rumbles.
-        if (m_pads[user] != nullptr && m_bindings.adaptive_triggers)
-            SetTriggerEffect(user, !m_focused ? kTriggerOff : m_vibration[user] != 0 ? kTriggerVibrate : kTriggerResist);
+        if (pad != nullptr && m_bindings.adaptive_triggers)
+            SetTriggerEffect(user - shift, !m_focused ? kTriggerOff : m_vibration[user] != 0 ? kTriggerVibrate : kTriggerResist);
     }
 }
 
@@ -1135,6 +1138,8 @@ namespace
             return b.menu_mouse ? "on" : "off";
         else if (_stricmp(name, "MouseShift") == 0)
             return b.mouse_shift ? "on" : "off";
+        else if (_stricmp(name, "KeyboardSeparate") == 0)
+            return b.keyboard_separate ? "on" : "off";
         else if (_stricmp(name, "ButtonPrompts") == 0)
             return b.prompts == Bindings::Prompts::Auto ? "auto" : b.prompts == Bindings::Prompts::Xbox ? "xbox" : "playstation";
         else if (_stricmp(name, "SprintMode") == 0)

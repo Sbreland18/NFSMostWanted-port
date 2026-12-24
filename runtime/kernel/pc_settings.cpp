@@ -281,8 +281,8 @@ namespace
                              {"System Link without a network", "SystemLinkOffline", Store::Graphics, kOnOff,
                               "A virtual LAN inside the game, so a System Link match can be hosted alone. Nothing leaves the PC.",
                               true},
-                             {"Hide Xbox LIVE menu entries", "HideLiveMenuEntries", Store::Graphics, kOnOff,
-                              "Removes the main menu's Xbox LIVE and Leaderboard rows, which only lead to sign-in prompts.", true},
+                             {"Hide the Xbox Live menu entry", "HideLiveMenuEntries", Store::Graphics, kOnOff,
+                              "Removes the main menu's Xbox Live entry, which can only say that Xbox Live is not available.", true},
                          }});
             p.push_back({"Audio",
                          {
@@ -317,6 +317,8 @@ namespace
                               {"Button prompts", "ButtonPrompts", Store::Owned,
                                {{"Automatic", "auto"}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}},
                                "Automatic follows the controller used last."},
+                              {"Split Screen: keyboard and controller", "KeyboardSeparate", Store::Owned, kOnOff,
+                               "On: the keyboard is player 1 and the first controller is player 2. Off: both are player 1."},
                               {"Keyboard and mouse", "", Store::Header, {}, ""},
                           }};
             // Every control of bindings.ini, with what it does in this game (its manual, and the
@@ -409,8 +411,8 @@ namespace
             return "Needs Static geometry cache on.";
         if ((k == "RtNrcRadiance" || k == "RtNrcFeatureSize") && (!On("RtNrc") || !pt))
             return "Needs Path tracing and Neural Radiance Cache on.";
-        if (k == "HideLiveMenuEntries" && !On("SystemLinkOffline"))
-            return "Needs System Link without a network on (with it off the original menu stays).";
+        if (k == "SystemLinkOffline" && std::string(NFSMW_GAME_ID) == "nfsmw")
+            return "This game has no System Link mode.";
         // Effects of the earlier port that this game's patches read (patches/<game>/effects.cpp),
         // ones the game does not have, and the rest: shown, not offered.
         const std::string game = NFSMW_GAME_ID;

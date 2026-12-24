@@ -31,6 +31,7 @@ namespace XenosShader
         recompiler.pixelShaderConstantCount = 256;
         recompiler.recompile(container.data(), kXenosShaderCommon);
         out.hlsl = std::move(recompiler.out);
+        out.second_colour = pixel && out.hlsl.find("oC1 : SV_Target1") != std::string::npos;
         // Pixel shaders that sample a cube map record their position and the draw's
         // SPEC_CONSTANT_* bits for tfetchCube's ray-traced reflections (xenos_shader_common.h).
         if (pixel && out.hlsl.find("tfetchCube(s") != std::string::npos)
