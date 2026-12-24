@@ -36,4 +36,4 @@ Linux check at d018a6e, reported by the project's Linux thread (Ubuntu 24.04.5, 
 **Questions for the owner**
 
 * Is there a save from further into the career?
-* Is AI for player 2 in Split Screen wanted?
+* Is AI for player 2 in Split Screen wanted? Answered 2026-12-24: skip it.

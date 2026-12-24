@@ -19,11 +19,11 @@ Dev PC, RTX 5090, D3D12, 1280x720. Details and commands: `phase3-playable.md`.
 
 * Career free roam: stub audit and D-pad actions (safe house, Blacklist, map, SMS) need a later save.
 * System Link: this title has none, so the offline LAN has nothing to connect to. Its setting is greyed out.
-* AI for player 2: works in a test build, not built. The owner decides.
+* AI for player 2: worked in a test build, not built. The owner decided to skip it (2026-12-24).
 * Mods of a different size than the original, and track streaming files.
 * A physical controller has not been tried by the port's tests.
 
 **Questions for the owner**
 
 * Is there a save from further into the career?
-* Is AI for player 2 in Split Screen wanted?
+* Is AI for player 2 in Split Screen wanted? Answered 2026-12-24: skip it.

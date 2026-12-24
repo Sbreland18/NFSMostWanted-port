@@ -54,7 +54,7 @@ only player 1's car. A real controller was not tried.
 **AI for player 2 (assessed, not built):** the script function `ForceAIControl` (`sub_82367150`, r3 = player number) asks the
 player's car for the interface `0x820E3D98` and calls its method 16 with `li r4,1`; `ClearAIControl` (`sub_823671E8`) is the
 same with `li r4,0`. A test build called it for player 2 in Split Screen: the AI drove the car for 48 s of a Circuit race,
-up to 121 mph, without a stop; 0 stubs. The test code was removed. Still to do if the owner wants it: joining player 2
+up to 121 mph, without a stop; 0 stubs. The test code was removed. The owner chose to skip it (2026-12-24). It would still need: joining player 2
 without a second controller, the car choice, and settings rows. Frame rate in that run was 51 to 58 fps.
 
 ## Movie sound and picture

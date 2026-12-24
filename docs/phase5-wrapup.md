@@ -27,4 +27,4 @@ Dev PC, RTX 5090, 3440x1440. Details and numbers: `phase5-rt.md`.
 **Questions for the owner**
 
 * Is there a save from further into the career?
-* Is AI for player 2 in Split Screen wanted?
+* Is AI for player 2 in Split Screen wanted? Answered 2026-12-24: skip it.
