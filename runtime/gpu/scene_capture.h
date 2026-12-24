@@ -128,8 +128,9 @@ public:
         (void)query, (void)occlusion;
         return nullptr;
     }
-    // Ray-traced reflections: once a frame, before its first draw that samples a cube map. Fills
-    // bindings (Rhi::RasterRayBindings; what they point to stays valid until the frame's swap)
+    // Ray-traced reflections: before a frame's first draw that samples a cube map, and the first
+    // after its geometry is built. Fills
+    // bindings (Rhi::RasterRayBindings; what they point to stays valid until the next build)
     // and returns true, or false if there is nothing to trace (the cube maps are sampled).
     virtual bool ReflectionBindings(const ReflectionQuery& query, Rhi::RasterRayBindings& bindings)
     {

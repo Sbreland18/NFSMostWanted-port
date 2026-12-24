@@ -76,7 +76,7 @@ How:
   back through guest memory.
 * `patches/nfsmw/widescreen.cpp` (the title's instructions are quoted there): `sub_8243EAC0` builds each camera's
   projection, and its culling planes from it. The players' cameras (views 1, 2, 4, 5) and the road reflection (17) are
-  widened before the planes are taken. `sub_82440D80` is the HUD's and menus' matrix, `sub_82448110` the mirror's picture.
+  widened before the planes are taken. `sub_82440D80` is the HUD's and menus' matrix, `sub_8245CA98` the mirror's picture (corrected in Phase 5: the function named here before never runs in a race).
 * The title parks items just outside its screen (text, 100 white squares). `sub_824457B0` and `sub_82445198` write them; those
   wholly past the extended edge are shrunk to nothing.
 * A movie is a draw that samples three one-byte planes, two of them half size (`VideoPlanesBound`).

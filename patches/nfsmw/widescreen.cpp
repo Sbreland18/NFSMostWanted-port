@@ -35,17 +35,18 @@
 // An item wholly beyond the edge the picture was extended past is shrunk to nothing there. One that
 // is partly on the screen, or covers it (the dimming behind a dialog), is left as it is.
 //
-// sub_82448110 draws the rear-view mirror's picture into the frame the HUD draws around it. It turns
-// the mirror's rectangle into fractions of the screen and passes it on:
-//     lfs f4,12(r31)         height
-//     addi r3,r1,112
-//     lfs f3,8(r31)          width
-//     lfs f2,4(r31)          top
-//     lfs f1,0(r31)          left
-//     bl 0x8243fa78          builds the quad; called from nowhere else
+// sub_8245CDF0 draws the rear-view mirror's picture into the frame the HUD draws around it. The place
+// is in fractions of the screen; the width is negative, for the mirror's flip:
+//     lfs f4,600(r30)        height 0.128
+//     lfs f2,592(r30)        top 0.785 (from the bottom)
+//     lfs f3,1656(r11)       width -0.275
+//     lfs f1,1652(r11)       left 0.638
+//     bl 0x8245ca98          builds the quad; called from nowhere else
 #include "guest_memory.h"
 #include "log.h"
 #include "port_config.h"
+#include "photo_mode.h"
+#include "photo_view.h"
 #include "scene_camera.h"
 
 #include <ppc_context.h>
@@ -89,6 +90,7 @@ namespace
     }
 
     thread_local uint32_t t_projection = 0; // the projection sub_8243EAC0 is building
+    thread_local uint32_t t_view = 0;       // and whose
     thread_local bool t_hud_matrix = false; // inside sub_82440D80
     struct Squares
     {
@@ -139,7 +141,7 @@ PPC_FUNC(sub_8243EAC0)
 {
     const uint32_t view = GuestMemory::Read32(ctx.r4.u32 + 4), camera = GuestMemory::Read32(ctx.r4.u32 + 64);
     if (camera != 0 && (view == 1 || view == 2 || view == 4 || view == 5 || view == 17))
-        t_projection = ctx.r3.u32 + 64;
+        t_projection = ctx.r3.u32 + 64, t_view = view;
     const uint32_t matrices = ctx.r3.u32;
     __imp__sub_8243EAC0(ctx, base);
     t_projection = 0;
@@ -154,6 +156,9 @@ PPC_FUNC(sub_8263CE30)
     {
         Scale(t_projection, PictureFit().x);
         Scale(t_projection + 20, PictureFit().y);
+        const float zoom = ResolvePhotoView(ctx.r4.u32, t_view);
+        Scale(t_projection, 1.0f / zoom);
+        Scale(t_projection + 20, 1.0f / zoom);
         t_projection = 0;
     }
     __imp__sub_8263CE30(ctx, base);
@@ -182,15 +187,17 @@ PPC_FUNC(sub_82453768)
     __imp__sub_82453768(ctx, base);
 }
 
-PPC_FUNC_IMPL(__imp__sub_8243FA78);
-PPC_FUNC(sub_8243FA78)
+PPC_FUNC_IMPL(__imp__sub_8245CA98);
+PPC_FUNC(sub_8245CA98)
 {
     const double x = PictureFit().x, y = PictureFit().y;
     ctx.f1.f64 = 0.5 + (ctx.f1.f64 - 0.5) * x;
     ctx.f2.f64 = 0.5 + (ctx.f2.f64 - 0.5) * y;
     ctx.f3.f64 *= x;
     ctx.f4.f64 *= y;
-    __imp__sub_8243FA78(ctx, base);
+    if (Port::Photo::HideHud()) // the mirror goes with the frame the HUD draws around it
+        ctx.f3.f64 = ctx.f4.f64 = 0;
+    __imp__sub_8245CA98(ctx, base);
 }
 
 PPC_FUNC_IMPL(__imp__sub_824457B0);

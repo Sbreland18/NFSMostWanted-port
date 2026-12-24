@@ -5,6 +5,7 @@
 // it up: motion blur (sub_82223D40), colours, depth of field (sub_82224240), bloom (sub_82224380).
 // The views are at 0x82C3F590, 384 bytes each (lis r11,-32060; addi r11,r11,-2672).
 #include "guest_memory.h"
+#include "photo_mode.h"
 #include "port_config.h"
 
 #include <ppc_context.h>
@@ -26,7 +27,7 @@ PPC_FUNC(sub_82223D40)
 {
     const uint32_t reach = ctx.r6.u32;
     __imp__sub_82223D40(ctx, base);
-    if (!Port::Config::Get().motion_blur)
+    if (!Port::Config::Get().motion_blur || Port::Photo::Active()) // it follows the car, not the free camera
         for (uint32_t side = 0; side < 4; ++side)
             GuestMemory::Write32(reach + side * 4, 0);
 }

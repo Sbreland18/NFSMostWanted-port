@@ -27,6 +27,12 @@
 //        stw r10,-10132(r9)     0x828FD86C
 //        stw r10,-10128(r9)     0x828FD870
 //    The hook takes the extra ticks back, so that this clock keeps real time.
+//
+// Photo Mode freezes the world in the main loop, which measures a frame with the timebase and draws
+// nothing while that stands still (so the timebase is not stopped):
+//        lwz r3,80(r1)          the frame's milliseconds, at 0x823B0140
+//        bl 0x823afe20          the frame
+// The hook passes 0: a frame that lasts no time runs no step.
 #include "game_pause.h"
 #include "guest_memory.h"
 #include "log.h"
@@ -108,13 +114,21 @@ PPC_FUNC(sub_823A1F60)
     }
 }
 
+PPC_FUNC_IMPL(__imp__sub_823AFE20);
+PPC_FUNC(sub_823AFE20)
+{
+    if (Kernel::ClocksStopped())
+        ctx.r3.u64 = 0;
+    __imp__sub_823AFE20(ctx, base);
+}
+
 PPC_FUNC_IMPL(__imp__sub_823C66C8);
 PPC_FUNC(sub_823C66C8)
 {
     const float time = ReadFloat(kFrameTime) + ReadFloat(kLeftOverTime);
     __imp__sub_823C66C8(ctx, base);
     // no whole 60th was taken out of the time left over: the tick counted was the extra one
-    if (Port::Config::Get().unlock_fps && ReadFloat(kLeftOverTime) == time)
+    if ((Port::Config::Get().unlock_fps || Kernel::ClocksStopped()) && ReadFloat(kLeftOverTime) == time)
     {
         const uint32_t ticks = GuestMemory::Read32(kTicks) - 1;
         GuestMemory::Write32(kTicks, ticks);

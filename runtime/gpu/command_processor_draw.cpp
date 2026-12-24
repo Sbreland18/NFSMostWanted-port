@@ -3262,6 +3262,7 @@ void CommandProcessor::EndCaptureFrame(uint64_t swap_index)
 
 void CommandProcessor::BuildCapture(uint64_t swap_index)
 {
+    m_reflection_frame = 0; // its buffers and eye are the last build's: fetched again (RtReflectionsBound)
     const bool had = m_capture_started && m_capture_camera && !m_captured.draws.empty();
     m_capture_started = false;
     if (m_observer == nullptr || !had)
