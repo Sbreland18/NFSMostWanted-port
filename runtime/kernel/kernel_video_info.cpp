@@ -16,12 +16,10 @@
 
 namespace
 {
-    // 1280x720, or wider with AspectRatio (graphics.ini): the title sizes its post-processing
-    // passes from the display mode (device+20420, see VdQueryVideoMode), so a widened back
-    // buffer needs a display mode of the same width (patches/widescreen.cpp).
-    uint32_t Width() { return Port::Config::Get().render_width; }
-    // 720, or 800 at 16:10 (AspectRatio): the same reason as the width.
-    uint32_t Height() { return Port::Config::Get().render_height; }
+    // The title's own mode, whatever the picture's size and shape: the renderer scales its surfaces
+    // (CommandProcessor::SurfaceScale).
+    uint32_t Width() { return Port::Config::kTitleWidth; }
+    uint32_t Height() { return Port::Config::kTitleHeight; }
     constexpr float kRefreshRate = 60.0f;
 
     void Zero(uint32_t addr, uint32_t size)

@@ -23,13 +23,14 @@ namespace Port
         // (logged).
         enum class GraphicsBackend : unsigned char { D3D12, Vulkan };
         GraphicsBackend backend = GraphicsBackend::D3D12;
-        // Aspect ratio of the game's back buffer (patches/widescreen.cpp): 0 = the desktop
-        // display's. Wider than 16:9 widens the picture (Hor+: the same height, more to the
-        // sides); 16:10 is 1280x800 with the 16:9 width of view (Vert+).
+        // Aspect ratio of the picture (patches/nfsmw/widescreen.cpp): 0 = the desktop display's.
+        // Wider than 16:9 shows more to the sides (Hor+), 16:10 more above and below (Vert+).
         float aspect = 0.0f; // graphics.ini default auto (the owner's choice)
-        // Derived at startup by ResolveRenderSize: the back buffer the title creates and the
-        // host's logical render target (1280 x 720 unless widened).
-        unsigned render_width = 1280, render_height = 720;
+        unsigned resolution = 0; // RenderResolution: the picture's lines, 0 = the desktop display's
+        // The screen the title itself draws, always.
+        static constexpr unsigned kTitleWidth = 1280, kTitleHeight = 720;
+        // Derived at startup by ResolveRenderSize: the size its screen is drawn at.
+        unsigned render_width = kTitleWidth, render_height = kTitleHeight;
         // HDR10 output (runtime/gpu/d3d12): used when the display is in HDR mode (Windows HDR on);
         // otherwise SDR. paper_white: nits for the title's SDR white (0 = Windows' SDR content
         // brightness); peak: nits that the brightest highlights are expanded to (0 = the
@@ -344,9 +345,8 @@ namespace Port
     void SetPromptSet(PromptSet set);
     PromptSet GetPromptSet();
 
-    // Back-buffer width for `aspect` (or, when it is 0, for display_width : display_height),
-    // rounded to a multiple of 32 pixels: from 1280 (16:9) to 2560 (32:9). Call after
-    // LoadConfig and before the title starts; the headless runner keeps 1280.
+    // render_width and render_height from `aspect` and `resolution` (where they are 0, from the
+    // display). Call after LoadConfig and before the title starts; the headless runner keeps 1280x720.
     void ResolveRenderSize(int display_width, int display_height);
 
     // A title whose 16:9 full-screen pictures (movies, menu backdrops) are drawn from a texture

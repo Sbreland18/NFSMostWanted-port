@@ -314,6 +314,7 @@ private:
     struct ResolvedTexture
     {
         std::unique_ptr<Rhi::Texture> texture;
+        uint32_t width = 0, height = 0; // in the title's pixels (texture may be larger: SurfaceScale)
         bool swap_rb = false; // RB_COPY_DEST_INFO swap: red and blue exchanged in memory
         // Resolves of a scene drawn at a lower render resolution land here first, at the
         // render size, before they are upscaled or stretched into texture.
@@ -402,6 +403,12 @@ private:
     // map) is drawn into a target of its own. While one is selected (m_own_surface) m_rt, m_depth
     // and m_stencil_copy are its textures and m_other_* the logical target's; otherwise the reverse.
     bool SelectSurface();
+    // The title draws a 1280x720 screen; its surfaces are kept at the display's size and shape
+    // (Port::ResolveRenderSize). These are the current target's size in the title's pixels and the
+    // host pixels per title pixel of the surface being drawn or resolved: 1 for the small and
+    // square ones (bloom, cube maps, shadow map), whose look depends on their size.
+    void SurfaceScale(uint32_t pitch, float& kx, float& ky) const;
+    static Rhi::Rect ToHost(const Rhi::Rect& r, float kx, float ky);
     uint32_t TargetWidth() const;
     uint32_t TargetHeight() const;
     bool m_own_surface = false;

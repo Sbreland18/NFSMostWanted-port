@@ -36,7 +36,10 @@ Limits:
 * Above 120 fps some frames repeat the world's last step. Between 60 and 120 fps frames hold one or two steps, so motion is
   not perfectly even there.
 * In menus at over 1,000 fps the title's world clock runs about 10% fast; nothing seen depends on it there.
-* Opponents' pace and race timers were not compared yet.
+
+Opponents and timers, the player's car standing still in the same Custom Race, two runs at 60 fps and two unlocked: the race
+clock gains 9.99 to 10.02 s per 10 s in all four. The leader was 4,032 ft ahead at 37.31 s at 60 fps (the one run where it
+could be read), and 4,596 ft at 40.98 s and 4,544 ft at 41.03 s unlocked, the same pace.
 
 ## Drawing speed
 
@@ -59,3 +62,31 @@ Verified: Custom Race, same presses (`--press RT@85:28`), VSync off, fps over ea
 
 Nine captures from the menus and the race show no missing or wrong geometry; the title and level tests pass on D3D12, the
 level test on Vulkan.
+
+## Resolution and picture shape
+
+What it does: the picture is drawn at the display's lines (`RenderResolution = auto`, or 720 to 4320) and shape
+(`AspectRatio = auto`). Wider than 16:9 shows more to the sides, taller shows more above and below; the HUD, menus, movies and
+the mirror keep their shape in the middle.
+
+How:
+
+* The title keeps its own 1280x720 screen. `CommandProcessor::SurfaceScale` draws its 1280 and 640 pixel wide surfaces
+  larger. The bloom (320, 160, 80), cube map (280) and exposure (64) surfaces keep their size; the cube maps are read
+  back through guest memory.
+* `patches/nfsmw/widescreen.cpp` (the title's instructions are quoted there): `sub_8243EAC0` builds each camera's
+  projection, and its culling planes from it. The players' cameras (views 1, 2, 4, 5) and the road reflection (17) are
+  widened before the planes are taken. `sub_82440D80` is the HUD's and menus' matrix, `sub_82448110` the mirror's picture.
+* The title parks items just outside its screen (text, 100 white squares). `sub_824457B0` and `sub_82445198` write them; those
+  wholly past the extended edge are shrunk to nothing.
+* A movie is a draw that samples three one-byte planes, two of them half size (`VideoPlanesBound`).
+
+Verified on an RTX 5090, Custom Race with the menus, a movie, the title screen and the pause menu captured, no ERROR lines:
+16:9 at 720 and 1440 lines; 21:9 at 1080 (D3D12) and 1440 (D3D12, Vulkan); 16:10 at 1080 and 2160; 32:9 at 1440. Unlocked race:
+105 to 114 fps at 2560x1440, 102 at 16:10 with 2160 lines (GPU 2.0 ms), 92 at 32:9 with 1440 lines. `ctest`: 21 of 21.
+
+Limits:
+
+* Split screen and the career's cutscenes were not looked at in other shapes than 16:9.
+* An item that slides in from outside the screen appears once part of it is inside the 16:9 area.
+* The D3D12 debug layer at 21:9 reports only ID 989 (an older feature query). Not run with the Vulkan validation layer yet.

@@ -469,21 +469,13 @@ int main(int argc, char** argv)
         int display_w = 0, display_h = 0;
         if (SDL_Init(SDL_INIT_VIDEO))
             if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); mode != nullptr)
-                display_w = mode->w, display_h = mode->h;
-#ifdef NFSMW_TITLE_WIDESCREEN
+                display_w = int(float(mode->w) * mode->pixel_density + 0.5f), display_h = int(float(mode->h) * mode->pixel_density + 0.5f);
         Port::ResolveRenderSize(display_w, display_h);
-#else
-        // Until this title's widescreen hooks exist (Phase 4, docs/phase2-first-frame.md), the
-        // title is told about, and draws, its own 1280x720 back buffer: a wider logical target
-        // than the title's surfaces leaves the full-size resolves unmatched. The presenter
-        // pillarboxes the 16:9 picture on wider displays.
-        (void)display_w, (void)display_h;
-        LOG_PATCH(INFO, "Aspect ratio: %s has no widescreen hook yet; back buffer %u x %u (pillarboxed)", NFSMW_GAME_TITLE,
-                  Port::Config::Get().render_width, Port::Config::Get().render_height);
-#endif
     }
     Presenter presenter;
-    if (!presenter.Init(Port::Config::Get().render_width, Port::Config::Get().render_height, gpu_validation, streamline))
+    // The window opens 720 lines high in the picture's shape, whatever it is drawn at.
+    const auto& size = Port::Config::Get();
+    if (!presenter.Init((size.render_width * 720 / size.render_height + 1) & ~1u, 720, gpu_validation, streamline))
         return 5;
     if (!capture_seconds.empty())
         presenter.SetCaptures(capture_prefix, capture_seconds);

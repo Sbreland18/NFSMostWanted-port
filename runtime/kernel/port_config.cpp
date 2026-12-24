@@ -56,9 +56,13 @@ Backend = d3d12
 
 # Picture aspect ratio: auto (the desktop display's), 16:9, 16:10, 21:9, 32:9 or W:H. Wider than
 # 16:9 shows more to the sides (Hor+); 16:10 (Steam Deck) shows more above and below with the
-# same width of view (1280x800); narrower than 16:10 is kept at 16:10. Menus and the HUD stay
+# same width of view; narrower than 16:10 is kept at 16:10. Menus and the HUD stay
 # in the centred 16:9 area. Applied at the next start.
 AspectRatio = auto
+
+# Lines the game is drawn at: auto (the desktop display's), or 720 to 4320 (720 is the console's).
+# The width follows from AspectRatio. Applied at the next start.
+RenderResolution = auto
 
 # HDR10 output when Windows HDR is on for the game's display (off: always SDR). The game's
 # picture is SDR; PaperWhite sets how bright its white is (nits; auto = Windows' "SDR content
@@ -397,6 +401,15 @@ Preset = custom
                     ok = ParseBool(value, c.vsync);
                 else if (Is(name, "AspectRatio"))
                     ok = ParseAspect(value, c.aspect);
+                else if (Is(name, "RenderResolution"))
+                {
+                    char* end = nullptr;
+                    const unsigned long v = strtoul(value.c_str(), &end, 10);
+                    if (value == "auto")
+                        c.resolution = 0;
+                    else if (ok = end != value.c_str() && *end == '\0' && v >= 720 && v <= 4320; ok)
+                        c.resolution = unsigned(v);
+                }
                 else if (Is(name, "Borderless"))
                     ok = ParseBool(value, c.borderless);
                 else if (Is(name, "PauseOnFocusLoss"))
@@ -1067,20 +1080,15 @@ Preset = custom
         if (from_display)
             aspect = display_width > 0 && display_height > 0 ? float(display_width) / float(display_height) : 16.0f / 9.0f;
         const float clamped = std::clamp(aspect, 16.0f / 10.0f, 32.0f / 9.0f);
-        if (clamped >= 16.0f / 9.0f - 0.001f)
-        {
-            // Hor+: 720 lines, wider (patches/widescreen.cpp).
-            c.render_height = 720;
-            c.render_width = unsigned(std::lround(720.0f * clamped / 32.0f)) * 32;
-        }
-        else
-        {
-            // Taller than 16:9 (16:10): 1280 wide, more lines, the same horizontal field of
-            // view (the vertical one grows; patches/widescreen.cpp). Rounded to 16 lines.
-            c.render_width = 1280;
-            c.render_height = std::min(800u, unsigned(std::lround(1280.0f / clamped / 16.0f)) * 16);
-        }
-        LOG_PATCH(INFO, "Aspect ratio %.3f (%s)%s: back buffer %u x %u", static_cast<double>(aspect),
+        // The display's lines, or fewer where the picture is wider than the display.
+        unsigned lines = c.resolution;
+        if (lines == 0 && display_width > 0 && display_height > 0)
+            lines = unsigned(std::min(display_height, int(std::lround(float(display_width) / clamped))));
+        // Even sizes, and never smaller than the title's own screen (its small surfaces share the target).
+        const unsigned least = std::max(Config::kTitleHeight, unsigned(std::ceil(float(Config::kTitleWidth) / clamped / 2.0f)) * 2);
+        c.render_height = std::clamp(lines, least, 4320u) & ~1u;
+        c.render_width = std::clamp(unsigned(std::lround(float(c.render_height) * clamped / 2.0f)) * 2, Config::kTitleWidth, 16384u);
+        LOG_PATCH(INFO, "Aspect ratio %.3f (%s)%s: drawn at %u x %u", static_cast<double>(aspect),
                   from_display ? "desktop display" : "graphics.ini",
                   clamped != aspect ? (aspect < clamped ? ", below 16:10 kept at 16:10" : ", above 32:9 kept at 32:9") : "",
                   c.render_width, c.render_height);

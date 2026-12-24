@@ -764,10 +764,6 @@ if(NFSMW_GAME_CODE)
     endif()
 
     add_executable(${NFSMW_GAME_NAME}Recomp game_main.cpp)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../patches/${NFSMW_GAME}/widescreen.cpp")
-        # The title has widescreen hooks: its back buffer follows AspectRatio (game_main.cpp).
-        target_compile_definitions(${NFSMW_GAME_NAME}Recomp PRIVATE NFSMW_TITLE_WIDESCREEN)
-    endif()
     if(WIN32 AND EXISTS "${PROJECT_SOURCE_DIR}/tools/icon/${NFSMW_DISC}.ico")
         # The exe's icon (original art, tools/icon/make_icon.py): Explorer, shortcuts, and the
         # window and taskbar, since SDL gives its window class the exe's first icon.

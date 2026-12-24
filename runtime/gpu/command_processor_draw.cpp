@@ -49,8 +49,9 @@ extern "C" __declspec(dllimport) void* __stdcall GetModuleHandleW(const wchar_t*
 namespace
 {
     constexpr uint32_t PM4_DRAW_INDX = 0x22;
-    // The title's back buffer: 1280x720, or wider with AspectRatio (graphics.ini,
-    // patches/widescreen.cpp). Fixed before the title creates its device.
+    // The title's own screen, which its registers speak of, and the host's targets for it
+    // (AspectRatio and RenderResolution in graphics.ini; fixed before the title starts).
+    constexpr uint32_t kTitleWidth = Port::Config::kTitleWidth, kTitleHeight = Port::Config::kTitleHeight;
     uint32_t RenderWidth() { return Port::Config::Get().render_width; }
     uint32_t RenderHeight() { return Port::Config::Get().render_height; }
 
@@ -119,6 +120,31 @@ namespace
             return {}; // the target has the picture's aspect
         const float target = width / height, picture = float(w) / float(h);
         return target > picture ? PictureFit{picture / target, 1.0f} : PictureFit{1.0f, target / picture};
+    }
+
+    // Fetch constants 0 to 2 hold a video picture's planes: brightness, and two of half its size for
+    // the colour, one byte a pixel each (this title's movies, drawn by the XDK's WMV player).
+    bool VideoPlanesBound()
+    {
+        uint32_t size[3];
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            const uint32_t fetch = Reg::FETCH_CONSTANTS + 6 * i;
+            if ((R(fetch) & 3) != 2 || (R(fetch + 1) & 0x3F) != 2) // a texture, format 2 = k_8
+                return false;
+            size[i] = R(fetch + 2);
+        }
+        const uint32_t w = (size[0] & 0x1FFF) + 1, h = ((size[0] >> 13) & 0x1FFF) + 1;
+        return size[1] == size[2] && (size[1] & 0x1FFF) + 1 == (w + 1) / 2 && ((size[1] >> 13) & 0x1FFF) + 1 == (h + 1) / 2;
+    }
+
+    // What keeps a picture made for the title's 16:9 screen in shape on a width x height one, centred.
+    PictureFit TitleScreenFit(float width, float height)
+    {
+        const float k = width * float(Port::Config::kTitleHeight) / (height * float(Port::Config::kTitleWidth));
+        if (std::fabs(k - 1.0f) < 0.002f)
+            return {};
+        return k > 1.0f ? PictureFit{1.0f / k, 1.0f} : PictureFit{1.0f, k};
     }
 
     // XXH3 of guest bytes, with AVX2 where the CPU has it (the same value either way).
@@ -1027,10 +1053,10 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
             LOG_GPU(INFO, "  draw %u not rendered (line %d)", m_draw_in_frame, __LINE__);
         return;
     }
-    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != RenderWidth() && !m_own_surface && !m_pitch_logged[pitch])
+    if (const uint32_t pitch = R(RB_SURFACE_INFO) & 0x3FFF; pitch != kTitleWidth && !m_own_surface && !m_pitch_logged[pitch])
     {
         m_pitch_logged[pitch] = true; // most draws of a frame can come here: no formatting for each
-        LogOnce("Render target pitch %u drawn into the %ux%u logical target", pitch, RenderWidth(), RenderHeight());
+        LogOnce("Render target pitch %u drawn into the %ux%u logical target", pitch, kTitleWidth, kTitleHeight);
     }
     if (const uint32_t format = (R(RB_COLOR_INFO) >> 16) & 0xF; format > 1)
         LogOnce("Render target format %u drawn as 8_8_8_8", format);
@@ -1261,7 +1287,9 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     const float W = float(TargetWidth()), H = float(TargetHeight());
     // At a lower render resolution (upscaler modes) the logical target's picture is drawn into
     // its top-left RW x RH pixels: the same clip space, a smaller viewport and scissor.
-    const float RW = scaled ? float(m_render_size[0]) : W, RH = scaled ? float(m_render_size[1]) : H;
+    float surface_kx = 1.0f, surface_ky = 1.0f;
+    SurfaceScale(uint32_t(float(R(RB_SURFACE_INFO) & 0x3FFF) * view_kx + 0.5f), surface_kx, surface_ky);
+    const float RW = scaled ? float(m_render_size[0]) : W * surface_kx, RH = scaled ? float(m_render_size[1]) : H * surface_ky;
     shared[70] = ((vte >> 8) & 1) | (((vte >> 9) & 1) << 1) | (((vte >> 10) & 1) << 2); // c17.z
     float ndc_scale[4] = {2.0f * scale[0] * view_kx / W, -2.0f * scale[1] * view_ky / H, scale[2], 0.0f};
     float ndc_offset[4] = {2.0f * (offset[0] + half) * view_kx / W - 1.0f, 1.0f - 2.0f * (offset[1] + half) * view_ky / H, offset[2],
@@ -1283,7 +1311,12 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     // target, 16:10). The bars stay as the title cleared them (its first band's clear, then the
     // bands' clears, CarryBandClear). Draws into a smaller surface (the movie's own 1280x720
     // one) keep their viewport.
-    const PictureFit fit = PillarboxedDraw(W, H, scale, offset, m_picture_drawn);
+    PictureFit fit = PillarboxedDraw(W, H, scale, offset, m_picture_drawn);
+    if (VideoPlanesBound()) // a movie: 16:9 in the middle, over the black the title clears first
+    {
+        fit = TitleScreenFit(RW, RH);
+        m_picture_drawn = true;
+    }
     ndc_scale[0] *= fit.x;
     ndc_offset[0] *= fit.x;
     ndc_scale[1] *= fit.y;
@@ -1344,7 +1377,11 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
                  static_cast<unsigned long long>(m_vs >> 48), static_cast<unsigned long long>(m_ps >> 48));
         marker.emplace(*m_device, name);
     }
-    const Rhi::Rect scissor = scaled ? ScaleRect({left, top, right, bottom}) : Rhi::Rect{left, top, right, bottom};
+    const auto host_rect = [&](const Rhi::Rect& r) {
+        const Rhi::Rect h = ToHost(r, surface_kx, surface_ky);
+        return scaled ? ScaleRect(h) : h;
+    };
+    const Rhi::Rect scissor = host_rect({left, top, right, bottom});
     // Soft shadows: the light's draws are noted (and drawn as usual); any other draw that
     // writes colour first weighs them by the light's visibility (FlushShadowLight).
     const bool shadow_light_draw = m_shadow_light.active && ShadowLightDraw(desc, stencil_ref, scissor);
@@ -1497,7 +1534,7 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         // second 21:9 tile's clear (x 544, DLSS Quality) started at render pixel 544, not 363,
         // and a strip of the quarter-size pass drawn before the scene stayed in the picture.)
         const Rhi::Rect logical_shifted{std::min(left + dx, int32_t(W)), top, std::min(right + dx, int32_t(W)), bottom};
-        const Rhi::Rect shifted_scissor = scaled ? ScaleRect(logical_shifted) : logical_shifted;
+        const Rhi::Rect shifted_scissor = host_rect(logical_shifted);
         m_device->SetScissor(shifted_scissor.left, shifted_scissor.top, shifted_scissor.right, shifted_scissor.bottom);
         if (g.indexed)
             m_device->DrawIndexed(g.count, int32_t(g.base_vertex));
@@ -1947,9 +1984,10 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
     if (resolved != m_resolved.end() && resolved_format && kind == 0)
     {
         ResolvedTexture& rt = resolved->second;
-        if (width >= rt.texture->Width() && height >= rt.texture->Height())
+        if (width >= rt.width && height >= rt.height)
             return m_device->TextureIndex(*rt.texture, swizzle);
-        const uint32_t w = std::min(width, rt.texture->Width()), h = std::min(height, rt.texture->Height());
+        const uint32_t w = uint32_t(uint64_t(std::min(width, rt.width)) * rt.texture->Width() / rt.width);
+        const uint32_t h = uint32_t(uint64_t(std::min(height, rt.height)) * rt.texture->Height() / rt.height);
         if (rt.fetch == nullptr || rt.fetch->Width() != w || rt.fetch->Height() != h)
         {
             Rhi::TextureDesc td;
@@ -2363,7 +2401,10 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     ly0 = std::clamp(ly0, 0, int32_t(TargetHeight())), ly1 = std::clamp(ly1, 0, int32_t(TargetHeight()));
     if (lx1 <= lx0 || ly1 <= ly0)
         return; // VERIFIED_NOOP: an empty resolve rectangle copies nothing.
-    const Rhi::Rect rect{lx0, ly0, lx1, ly1};
+    // In the host's pixels from here on (lx0..ly1 stay the title's).
+    float surface_kx = 1.0f, surface_ky = 1.0f;
+    SurfaceScale(uint32_t(surface_pitch), surface_kx, surface_ky);
+    const Rhi::Rect rect = ToHost({lx0, ly0, lx1, ly1}, surface_kx, surface_ky);
     // Vertical predicated tiling (the NFSMW titles, round 15): each band of a frame is resolved
     // with the window offset moved up (0,-192 ...) and RB_COPY_DEST_BASE moved down by as many
     // rows, with RB_COPY_DEST_PITCH's height cut by them (1280x720, 528, 336, 144). The base
@@ -2374,7 +2415,8 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     const uint32_t pitch = dest_pitch & 0x3FFF, height = dest_height == 0 ? 0 : dest_height + uint32_t(std::max(0, -wy));
     // A full-size resolve of a scene drawn at the render resolution (see ScaledDraw) reads and
     // clears the scaled rectangle; the destination texture stays logical-size.
-    const bool scaled = (copy_control & 7) != 1 && m_scaled && m_scaled_drawn && !m_scene_resolved && pitch == RenderWidth() && height == RenderHeight();
+    const bool full_size = pitch == kTitleWidth && height == kTitleHeight;
+    const bool scaled = (copy_control & 7) != 1 && m_scaled && m_scaled_drawn && !m_scene_resolved && full_size;
     const Rhi::Rect read_rect = scaled ? ScaleRect(rect) : rect;
 
     // Copies not supported yet still clear: the clear is independent of the copy (Xenia's
@@ -2435,11 +2477,13 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
                           0x1FFFFFFF;
 
     ResolvedTexture& rt = m_resolved[base];
-    if (rt.texture == nullptr || rt.texture->Width() != pitch || rt.texture->Height() != height)
+    const Rhi::Rect host_size = ToHost({0, 0, int32_t(pitch), int32_t(height)}, surface_kx, surface_ky);
+    const uint32_t host_width = uint32_t(host_size.right), host_height = uint32_t(host_size.bottom);
+    if (rt.texture == nullptr || rt.texture->Width() != host_width || rt.texture->Height() != host_height)
     {
         Rhi::TextureDesc td;
-        td.width = pitch;
-        td.height = height;
+        td.width = host_width;
+        td.height = host_height;
         td.format = Rhi::Format::R8G8B8A8_UNORM;
         td.render_target = true;
         td.clear_color[3] = 1; // cleared to opaque black below
@@ -2455,9 +2499,10 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
             Rhi::ScopedMarker marker(*m_device, "Resolve target: first clear");
             m_device->ClearTexture(*rt.texture, black);
         }
-        LOG_GPU(INFO, "Resolve target 0x%08X: %ux%u%s (copy base 0x%08X, window offset %d,%d)", base, pitch, height,
-                depth ? ", depth" : "", R(RB_COPY_DEST_BASE), wx, wy);
+        LOG_GPU(INFO, "Resolve target 0x%08X: %ux%u%s (copy base 0x%08X, window offset %d,%d), kept at %ux%u", base, pitch, height,
+                depth ? ", depth" : "", R(RB_COPY_DEST_BASE), wx, wy, host_width, host_height);
     }
+    rt.width = pitch, rt.height = height;
     // The title samples its depth copies as 8_8_8_8 and rebuilds depth from alpha, blue and green
     // (high to low byte, e.g. PS 5709F0B62A87117C), so the packed word is not red/blue swapped.
     rt.swap_rb = !depth && ((dest_info >> 24) & 1) != 0;
@@ -2473,7 +2518,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     // no depth, and for one that resolves it after the colour (Big Bumpin'), whose last tile's
     // colour completes the scene and starts the upscaler before that tile's depth resolve.
     bool tile_depth_taken = false;
-    if (!depth && pitch == RenderWidth() && height == RenderHeight() && (m_scene_colour_base == 0 || base == m_scene_colour_base))
+    if (!depth && full_size && (m_scene_colour_base == 0 || base == m_scene_colour_base))
     {
         if (!m_scene_resolved && !m_tile_overlay && m_tile_scene_drawn && m_depth != nullptr)
         {
@@ -2486,11 +2531,11 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     }
     if (depth)
     {
-        if (rt.depth == nullptr || rt.depth->Width() != pitch || rt.depth->Height() != height)
+        if (rt.depth == nullptr || rt.depth->Width() != host_width || rt.depth->Height() != host_height)
         {
             Rhi::TextureDesc td;
-            td.width = pitch;
-            td.height = height;
+            td.width = host_width;
+            td.height = host_height;
             td.format = Rhi::Format::R32_FLOAT;
             td.render_target = true;
             td.name = "resolved depth (k_24_8)";
@@ -2510,7 +2555,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
             PackDepth(*rt.texture, *rt.depth, rect);
         // The scene's depth (full-size resolves; the shadow map and other small targets are not)
         // for the scene buffers export at the swap, at the scene's render resolution.
-        if (pitch == RenderWidth() && height == RenderHeight() && m_tile_scene_drawn)
+        if (full_size && m_tile_scene_drawn)
         {
             m_tile_scene_drawn = false;
             m_scene.CaptureDepth(*m_depth, read_rect, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
@@ -2537,7 +2582,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
             m_device->CopyTexture(*rt.low, uint32_t(read_rect.left), uint32_t(read_rect.top), *m_rt, uint32_t(read_rect.left), uint32_t(read_rect.top),
                                   uint32_t(read_rect.right - read_rect.left), uint32_t(read_rect.bottom - read_rect.top));
             const bool was_resolved = m_scene_resolved;
-            NoteSceneColourResolve(base, lx0, ly0, lx1, ly1);
+            NoteSceneColourResolve(base, rect.left, rect.top, rect.right, rect.bottom);
             // Other resolves (and the scene texture's own, before its tiles are complete: the
             // tiles' post-processing samples it) are stretched at once.
             if (base != m_scene_colour_base || !m_scene_resolved)
@@ -2553,12 +2598,15 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     }
     else
     {
-        m_device->CopyTexture(*rt.texture, uint32_t(lx0), uint32_t(ly0), source == 1 ? *m_rt1 : *m_rt, uint32_t(lx0), uint32_t(ly0), uint32_t(lx1 - lx0),
-                              uint32_t(ly1 - ly0));
-        if (pitch == RenderWidth() && height == RenderHeight())
+        // (A destination smaller than the rectangle takes what fits.)
+        const int32_t right = std::min(rect.right, int32_t(host_width)), bottom = std::min(rect.bottom, int32_t(host_height));
+        if (right > rect.left && bottom > rect.top)
+            m_device->CopyTexture(*rt.texture, uint32_t(rect.left), uint32_t(rect.top), source == 1 ? *m_rt1 : *m_rt, uint32_t(rect.left),
+                                  uint32_t(rect.top), uint32_t(right - rect.left), uint32_t(bottom - rect.top));
+        if (full_size)
         {
             const bool was_resolved = m_scene_resolved;
-            NoteSceneColourResolve(base, lx0, ly0, lx1, ly1);
+            NoteSceneColourResolve(base, rect.left, rect.top, rect.right, rect.bottom);
             if (!was_resolved && m_scene_resolved && m_upscaler != nullptr && base == m_scene_colour_base)
                 UpscaleScene(*rt.texture, *rt.texture);
             if (!was_resolved && m_scene_resolved && base == m_scene_colour_base)
@@ -2567,14 +2615,14 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     }
     if (tile_depth_taken)
         m_tile_scene_drawn = false; // the tile's depth resolve that follows copies nothing more
-    if (!depth && !scaled && dest_log2_bpp == 2 && pitch <= kWritebackMaxSize && height <= kWritebackMaxSize)
+    if (!depth && !scaled && host_width == pitch && host_height == height && dest_log2_bpp == 2 && pitch <= kWritebackMaxSize && height <= kWritebackMaxSize)
         RequestResolveWriteback(rt, base, pitch, height, dest_info & 7, rt.last_frame == ~0ull || m_frames > rt.last_frame + 2);
     rt.last_frame = m_frames;
     if (m_show_draw == 0 && (m_show_resolve == 0 || base == m_show_resolve))
         m_front = rt.texture.get();
     m_frame.resolves++;
-    NoteBandClear(copy_control, read_rect, scaled ? float(m_render_size[1]) / float(RenderHeight()) : 1.0f,
-                  scaled ? int32_t(m_render_size[0]) : int32_t(RenderWidth()));
+    NoteBandClear(copy_control, read_rect, scaled ? float(m_render_size[1]) / float(kTitleHeight) : surface_ky,
+                  scaled ? int32_t(m_render_size[0]) : int32_t(std::lround(float(kTitleWidth) * surface_kx)));
     ClearAfterResolve(copy_control, read_rect);
 }
 
@@ -2690,13 +2738,13 @@ bool CommandProcessor::SceneTileScissor() const
     if ((vte & 5u) != 5u)
         return false;
     const float half_width = std::fabs(RegFloat(Reg::PA_CL_VPORT_XSCALE)), half_height = std::fabs(RegFloat(Reg::PA_CL_VPORT_XSCALE + 2));
-    if (2.0f * half_width < float(RenderWidth()) - 1.0f || 2.0f * half_height < float(RenderHeight()) - 1.0f)
+    if (2.0f * half_width < float(kTitleWidth) - 1.0f || 2.0f * half_height < float(kTitleHeight) - 1.0f)
         return false;
     const uint32_t tl = R(Reg::PA_SC_WINDOW_SCISSOR_TL), br = R(Reg::PA_SC_WINDOW_SCISSOR_BR);
     const uint32_t left = tl & 0x3FFF, top = (tl >> 16) & 0x3FFF, right = br & 0x3FFF, bottom = (br >> 16) & 0x3FFF;
-    if ((top == 0 && bottom >= RenderHeight()) || (left == 0 && right >= RenderWidth()))
+    if ((top == 0 && bottom >= kTitleHeight) || (left == 0 && right >= kTitleWidth))
         return true;
-    return right <= RenderWidth() && bottom <= RenderHeight();
+    return right <= kTitleWidth && bottom <= kTitleHeight;
 }
 
 bool CommandProcessor::SceneCameraDraw() const
@@ -3895,8 +3943,26 @@ bool CommandProcessor::SecondTarget(const CompiledShader& ps, const Rhi::Pipelin
     return true;
 }
 
-uint32_t CommandProcessor::TargetWidth() const { return m_own_surface ? m_rt->Width() : RenderWidth(); }
-uint32_t CommandProcessor::TargetHeight() const { return m_own_surface ? m_rt->Height() : RenderHeight(); }
+uint32_t CommandProcessor::TargetWidth() const { return m_own_surface ? m_rt->Width() : kTitleWidth; }
+uint32_t CommandProcessor::TargetHeight() const { return m_own_surface ? m_rt->Height() : kTitleHeight; }
+
+void CommandProcessor::SurfaceScale(uint32_t pitch, float& kx, float& ky) const
+{
+    kx = ky = 1.0f;
+    // This title's surfaces (the "Resolve target" and "Render target pitch" log lines): 1280 the
+    // screen, 640 its half-size passes and the mirror; 320, 160 and 80 bloom, 280 the 256x256
+    // cube map faces (read back through guest memory), 64 the exposure, which stay as they are.
+    if (m_own_surface || pitch < 640)
+        return;
+    kx = float(RenderWidth()) / float(kTitleWidth);
+    ky = float(RenderHeight()) / float(kTitleHeight);
+}
+
+Rhi::Rect CommandProcessor::ToHost(const Rhi::Rect& r, float kx, float ky)
+{
+    return {int32_t(std::lround(float(r.left) * kx)), int32_t(std::lround(float(r.top) * ky)), int32_t(std::lround(float(r.right) * kx)),
+            int32_t(std::lround(float(r.bottom) * ky))};
+}
 
 // Selects the target for RB_SURFACE_INFO's pitch. A surface that is not the screen's width and is
 // wider than the logical target, or could be taller (no register holds a surface's height; a
@@ -3906,7 +3972,7 @@ uint32_t CommandProcessor::TargetHeight() const { return m_own_surface ? m_rt->H
 bool CommandProcessor::SelectSurface()
 {
     const uint32_t pitch = R(Reg::RB_SURFACE_INFO) & 0x3FFF;
-    const bool own = pitch != RenderWidth() && pitch > std::min(RenderWidth(), RenderHeight());
+    const bool own = pitch != kTitleWidth && pitch > std::min(kTitleWidth, kTitleHeight);
     if (own == m_own_surface && (!own || m_rt->Width() >= pitch))
         return true;
     if (own != m_own_surface)
