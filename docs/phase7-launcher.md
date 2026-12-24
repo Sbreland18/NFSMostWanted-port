@@ -46,6 +46,8 @@ a sign-in: all checksums match, and the downloaded `.exe` opens and says "up to 
 * **AppImage** (container, by the Linux thread): Rust 1.100.1, 0 warnings, 31 tests passed, 3 ignored. All six pages opened in a real
   X11 window under Xvfb. Needs glibc 2.35 or newer. Not tried: a start through FUSE, and a game build (no game files there).
 * **Host-only build with NRD** (CMake 3.31.12): 704 steps, 0 warnings, 14 tests passed, 1 skipped (needs the game).
+* **Download page:** https://sbreland18.github.io/NFSMostWanted-port/ is the branch `gh-pages`: `launcher/web/` plus `stable/SHA256SUMS`. For each release,
+  update both there and the version in `index.html`. The Nightly button shows only once `nightly/SHA256SUMS` exists there.
 * To do for the next release: put the Linux licence list inside the AppImage.
 
 ## Linux packages

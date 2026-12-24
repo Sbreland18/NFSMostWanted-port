@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Need for Speed: Most Wanted PC port: launcher download</title>
+<link rel="canonical" href="https://sbreland18.github.io/NFSMostWanted-port/">
+<meta property="og:title" content="Need for Speed: Most Wanted PC port">
+<meta property="og:description" content="Unofficial native PC port, built on your PC from your own Xbox 360 copy. No game files included.">
+<meta property="og:image" content="https://sbreland18.github.io/NFSMostWanted-port/favicon.png">
 <link rel="icon" href="favicon.png" type="image/png">
 <meta name="description" content="The launcher that builds a native PC port of Need for Speed: Most Wanted (2005) from your own Xbox 360 copy. No game files included.">
 <style>
@@ -37,6 +41,7 @@
   .dl .file { font: 13px var(--mono); color: var(--dim); overflow-wrap: anywhere; }
   .dl.primary { background: var(--amber); border-color: var(--amber); color: #14181B; }
   .dl.primary .file { color: #14181B; }
+  [hidden] { display: none !important; }
   .dl:hover { border-color: var(--text); }
   button { background: transparent; color: var(--text); border: 1px solid var(--line); padding: 8px 16px; font: 600 15px var(--head); cursor: pointer; }
   button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
@@ -65,7 +70,10 @@
 
   <h2>Download</h2>
   <p>Version <span id="version">0.1.0</span></p>
-  <div role="group" aria-label="Release channel">
+  <p>This is an early version, tested on one Windows PC. Free roam, police chases and most of the career are untested, and the
+    game has never been run on Linux. See the <a href="https://github.com/Sbreland18/NFSMostWanted-port/releases/latest">release notes</a>
+    and the <a href="https://github.com/Sbreland18/NFSMostWanted-port">source code</a>.</p>
+  <div role="group" aria-label="Release channel" id="channels" hidden>
     <button type="button" data-channel="stable" aria-pressed="true">Stable</button>
     <button type="button" data-channel="nightly" aria-pressed="false">Nightly</button>
   </div>
@@ -94,7 +102,8 @@
   <pre>Debian / Ubuntu:  sudo apt install libxkbcommon-x11-0
 Fedora:           sudo dnf install libxkbcommon-x11
 Arch:             sudo pacman -S libxkbcommon-x11</pre>
-  <p class="dim">Then <code>chmod +x NFSMostWantedLauncher-x86_64.AppImage</code> and run it.</p>
+  <p class="dim">It also needs glibc 2.35 or newer (Ubuntu 22.04 or later).
+    Then <code>chmod +x NFSMostWantedLauncher-x86_64.AppImage</code> and run it.</p>
 
   <h2>What happens next</h2>
   <ol>
@@ -151,6 +160,8 @@ Arch:             sudo pacman -S libxkbcommon-x11</pre>
   try { saved = localStorage.getItem("plain"); } catch (e) { /* private mode */ }
   if (saved || matchMedia("(prefers-contrast: more)").matches) setPlain(true);
   pick("stable");
+  // The channel buttons show once a nightly build has been published here.
+  fetch("nightly/SHA256SUMS", { method: "HEAD", cache: "no-store" }).then(r => { $("channels").hidden = !r.ok; }).catch(() => {});
 </script>
 </body>
 </html>
