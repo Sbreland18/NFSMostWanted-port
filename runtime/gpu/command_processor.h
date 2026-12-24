@@ -271,6 +271,7 @@ private:
     static constexpr uint64_t kFullCheckFrames = 30;
     static constexpr uint32_t kWritebackMaxSize = 512;   // resolves up to 512x512 are written to guest memory
     static constexpr size_t kWritebackMaxPending = 8;     // reads in flight
+    static constexpr uint32_t kWritebackAlways = 64;      // resolves up to 64x64 are read whatever is in flight
     static uint64_t SampledHash(const uint8_t* data, size_t bytes, size_t runs = 64);
     struct GuestTexture
     {
@@ -369,6 +370,10 @@ private:
 
     std::unique_ptr<Rhi::Texture> m_rt;                                   // logical eDRAM colour target
     std::unique_ptr<Rhi::Texture> m_depth;                                // logical eDRAM depth-stencil target
+    // Colour target 1, made by the first draw that writes it: the logical target's size (never
+    // m_own_surface's). SecondTarget: whether the draw being set up writes it.
+    std::unique_ptr<Rhi::Texture> m_rt1;
+    bool SecondTarget(const CompiledShader& ps, const Rhi::PipelineDesc& desc);
     bool EnsureTargets();
     // A surface that does not fit the logical target (EnsureTargets: this title's 1600x1600 shadow
     // map) is drawn into a target of its own. While one is selected (m_own_surface) m_rt, m_depth

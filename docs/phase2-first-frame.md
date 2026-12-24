@@ -26,7 +26,7 @@ the PC, RTX 5090: 53.7 and 58.5 fps in two 10 s windows (100 to 115 s); the city
 is still the limit.
 
 **Gamma ramp:** the title's ramp (`sub_82458C20`: `65535 * (i / 255) ^ 0.81`, then the D3D library's BT.709
-conversion) is applied when the frame is presented, on D3D12 and in the Vulkan code (Vulkan not run). It maps 32 to
+conversion) is applied when the frame is presented, on D3D12 and in the Vulkan code (run later, see below). It maps 32 to
 32, 64 to 68 and 128 to 134 of 255: a small lift in the midtones.
 
 **Controls, checked in the first race** with scripted input on a virtual pad and through the keyboard bindings, from
@@ -85,6 +85,24 @@ found (until any allocation or free; covered by `guest_memory_test`), guest byte
 (`fast_hash_avx2.cpp`), and shader hashes are remembered (`ShaderHash`). Cutscene, 10 s averages, one run before and two
 after: 48.6 to 52.4 and 52.3 fps in the heaviest stretch (about 9,000 draws a frame), 56.7 to 59.2 later, 60.0 at the end.
 
+**Races burnt out to white, magenta ground.** Three faults, found in a Custom Race (Ironwood Estates):
+
+* *Exposure stuck.* The title averages a 64x64 brightness image on the CPU (`sub_82223308`) and sets
+  exposure = 2 x 0.14 / (0.001 + adapted average) (`sub_82224380`: `fmuls f12,f0,f13` / `fdivs f10,f12,f11`). Our read-back
+  of small resolves allowed 8 in flight; the reflection cube and the glow filled it, so in a race that image was dropped
+  every frame and the exposure stayed at whatever loading left (2.29, 2.36 and 4.59 in three runs). Images up to 64x64 are now
+  always read (`kWritebackAlways`). The exposure now moves between about 1 and 2.2 on the same drive.
+* *Colour target 1.* The bright pass (PS 50F521F71271A67B, `RB_COLOR_MASK` FF) writes two targets and the glow is blurred from
+  the second, which was not resolved: old memory was blurred instead. Target 1 is now drawn and resolved (`SecondTarget`);
+  unblended, full-mask draws to the logical target only, others are logged.
+* *Shader translator.* `setp_inv` left the predicate counter at 1 instead of 0 when it was 1 (Xenia's `ucode.h`), so nested
+  "else" blocks were skipped. The ground's shader (PS 7F0B1ED2C6548F9E) showed raw inputs as magenta. Fixed in the XenosRecomp
+  fork.
+
+**Render tests:** `nfsmw_title_screen_renders` (swap 900), `nfsmw_level_renders` and `nfsmw_level_renders_vulkan` (Custom Race,
+swap 3800). Thresholds: 20,000 colours and 50% lit. Measured on an RTX 5090: 118,589 / 69.9%, 108,734 / 77.7% and
+110,006 / 78.4%. They prove that a picture is drawn, not that it is right. By eye, D3D12 and Vulkan match in that race.
+
 **Sound output:** new log lines every 10 s count output gaps and late decoding. A race with several wall hits and the
 cutscene had no gaps; the first wall hit was heard within about 0.05 s of its picture.
 
@@ -92,6 +110,6 @@ cutscene had no gaps; the first wall hit was heard within about 0.05 s of its pi
 
 * Correctness: nothing was compared with an Xbox 360 or Xenia. A flat yellow-orange square stands on a barrel in the
   cutscene; it may be a warning light drawn wrongly.
-* Two logged gaps: "Resolve from colour target 1 is not supported yet" and "write to unallocated physical
+* Two logged gaps: "Resolve copy command 3 is not supported yet (cleared only)" and "write to unallocated physical
   0xC0000100".
-* Vulkan was not run with its validation layer (not built here). The render tests are not written.
+* Vulkan was not run with its validation layer (not built here).

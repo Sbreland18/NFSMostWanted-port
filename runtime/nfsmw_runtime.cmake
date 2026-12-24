@@ -947,8 +947,35 @@ if(NFSMW_GAME_CODE)
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     endforeach()
 endif()
-# The render checks (title_screen_renders, level_renders, level_renders_vulkan) come in Phase 2,
-# with values measured on this title's own runs.
+# The render checks: the title screen (about 30 s), and a Custom Race at its
+# start (about 77 s) on both backends. The presses go title screen, "Create a new alias?" No, main
+# menu, Quick Race, Custom Race, then each page's first choice: the Ironwood Estates circuit in the
+# Lexus IS 300, by day. Quick Play would be shorter but picks a random car, track and weather.
+# Nothing is saved; only the opponents differ between runs.
+# One at a time: the presses are timed. Thresholds: docs/phase2-first-frame.md.
+if(NFSMW_GAME_CODE)
+    set(NFSMW_TO_RACE --press START@26 --press START@30 --press START@38 --press A@42 --press RIGHT@47 --press RIGHT@48.5
+                      --press A@50.5 --press RIGHT@53 --press A@54.5 --press A@57 --press A@59.5 --press A@62
+                      --press A@64.5 --press A@67)
+    file(WRITE "${NFSMW_TEST_CONFIG_DIR}_vulkan/graphics.ini" "UnlockFrameRate = off\nBackend = vulkan\n")
+    function(nfsmw_render_test name config)
+        add_test(NAME ${NFSMW_GAME}_${name}
+            COMMAND ${NFSMW_GAME_NAME}Recomp "${NFSMW_XEX}" --game-dir "${NFSMW_GAME_DIR}" --mute --no-pause-unfocused
+                    --save-dir "${NFSMW_TEST_SAVE_DIR}_${name}" --mods-dir "${NFSMW_TEST_MODS_DIR}" --config-dir "${config}"
+                    --log "${CMAKE_CURRENT_BINARY_DIR}/${NFSMW_GAME}/test_${name}.log" ${ARGN})
+        set_tests_properties(${NFSMW_GAME}_${name} PROPERTIES
+            SKIP_RETURN_CODE 77
+            RUN_SERIAL ON
+            TIMEOUT 200
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    endfunction()
+    nfsmw_render_test(title_screen_renders "${NFSMW_TEST_CONFIG_DIR}" --timeout 60 --press START@26 --check-frame 900
+                      --check-min-colours 20000 --check-min-lit 50)
+    nfsmw_render_test(level_renders "${NFSMW_TEST_CONFIG_DIR}" --timeout 120 ${NFSMW_TO_RACE} --check-frame 3800
+                      --check-min-colours 20000 --check-min-lit 50)
+    nfsmw_render_test(level_renders_vulkan "${NFSMW_TEST_CONFIG_DIR}_vulkan" --timeout 120 ${NFSMW_TO_RACE} --check-frame 3800
+                      --check-min-colours 20000 --check-min-lit 50)
+endif()
 if(NFSMW_FIRST_INSTANCE)
 
 # Dynamic-range presets (audio/dynamic_range.h): portable, no game data needed.

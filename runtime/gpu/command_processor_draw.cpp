@@ -1121,6 +1121,10 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         }
     }
 
+    const bool second = !motion && SecondTarget(ps, desc);
+    if (second)
+        desc.second_format = m_rt1->GetFormat();
+
     std::string& key = m_pipeline_key;
     key.clear();
     Append(key, desc.vertex_shader);
@@ -1438,6 +1442,8 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         memcpy(&previous[1024], params, sizeof(params));
         m_device->SetConstants(Rhi::ConstantBlock::Previous, previous, sizeof(previous));
     }
+    else if (second)
+        m_device->SetRenderTargets(*m_rt, *m_rt1, m_depth.get());
     else
         m_device->SetRenderTarget(*m_rt, m_depth.get());
     m_device->SetViewport(0.0f, 0.0f, RW, RH);
@@ -2227,7 +2233,10 @@ void CommandProcessor::RequestResolveWriteback(ResolvedTexture& rt, uint32_t bas
     for (const ResolveWriteback& w : m_writebacks)
         if (w.base == base)
             return; // the read in flight is replaced by the next resolve's
-    if (m_writebacks.size() >= kWritebackMaxPending)
+    // The limit is for the larger images (a race resolves the reflection cube's six faces and the
+    // glow's steps every frame, which filled it); the little ones are what a CPU reads. This title
+    // sets its exposure from a 64x64 one (sub_822234F0) late in the frame, and it was always dropped.
+    if (m_writebacks.size() >= kWritebackMaxPending && (pitch > kWritebackAlways || height > kWritebackAlways))
         return;
     const uint64_t ticket = m_device->RequestRead(*rt.texture);
     if (ticket == 0)
@@ -2350,7 +2359,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     const uint32_t pitch = dest_pitch & 0x3FFF, height = dest_height == 0 ? 0 : dest_height + uint32_t(std::max(0, -wy));
     // A full-size resolve of a scene drawn at the render resolution (see ScaledDraw) reads and
     // clears the scaled rectangle; the destination texture stays logical-size.
-    const bool scaled = m_scaled && m_scaled_drawn && !m_scene_resolved && pitch == RenderWidth() && height == RenderHeight();
+    const bool scaled = (copy_control & 7) != 1 && m_scaled && m_scaled_drawn && !m_scene_resolved && pitch == RenderWidth() && height == RenderHeight();
     const Rhi::Rect read_rect = scaled ? ScaleRect(rect) : rect;
 
     // Copies not supported yet still clear: the clear is independent of the copy (Xenia's
@@ -2361,7 +2370,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     bool supported = true;
     const uint32_t source = copy_control & 7, command = (copy_control >> 20) & 3;
     const bool depth = source == 4;
-    if (source != 0 && !depth)
+    if (source != 0 && !depth && !(source == 1 && m_rt1 != nullptr && !m_own_surface))
     {
         LogOnce("Resolve from colour target %u is not supported yet (cleared only)", source);
         supported = false;
@@ -2529,7 +2538,7 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     }
     else
     {
-        m_device->CopyTexture(*rt.texture, uint32_t(lx0), uint32_t(ly0), *m_rt, uint32_t(lx0), uint32_t(ly0), uint32_t(lx1 - lx0),
+        m_device->CopyTexture(*rt.texture, uint32_t(lx0), uint32_t(ly0), source == 1 ? *m_rt1 : *m_rt, uint32_t(lx0), uint32_t(ly0), uint32_t(lx1 - lx0),
                               uint32_t(ly1 - ly0));
         if (pitch == RenderWidth() && height == RenderHeight())
         {
@@ -3761,7 +3770,13 @@ void CommandProcessor::ClearAfterResolve(uint32_t copy_control, const Rhi::Rect&
             LogOnce("Colour clear 0x%08X for render target format %u treated as 8_8_8_8", v, format);
         const float rgba[4] = {float(v & 0xFF) / 255.0f, float((v >> 8) & 0xFF) / 255.0f, float((v >> 16) & 0xFF) / 255.0f,
                                float(v >> 24) / 255.0f};
-        m_device->ClearTexture(*m_rt, rgba, &rect);
+        if ((copy_control & 7) == 1) // the target the copy was from, as Xenia
+        {
+            if (m_rt1 != nullptr)
+                m_device->ClearTexture(*m_rt1, rgba, &rect);
+        }
+        else
+            m_device->ClearTexture(*m_rt, rgba, &rect);
         if (m_own_surface) // the same eDRAM as the surfaces drawn next, which rely on this clear
             m_device->ClearTexture(*m_other_rt, rgba);
     }
@@ -3831,6 +3846,38 @@ bool CommandProcessor::EnsureTargets()
     }
     m_device->ClearDepth(*m_depth, 1.0f, 0);
     return SelectSurface();
+}
+
+// RB_COLOR_MASK bits 4-7 with a pixel shader that exports colour 1: this title's bright pass
+// (PS 50F521F71271A67B, RB_COLOR_MASK 000000FF) writes the small copy of the picture and, in
+// target 1, the bright parts its bloom is blurred from; both are then resolved.
+bool CommandProcessor::SecondTarget(const CompiledShader& ps, const Rhi::PipelineDesc& desc)
+{
+    const uint32_t mask = (R(Reg::RB_COLOR_MASK) >> 4) & 0xF;
+    if (mask == 0 || desc.write_mask == 0 || !ps.translation.second_colour)
+        return false;
+    if (mask != 0xF || desc.blend || m_own_surface)
+    {
+        LogOnce("Colour target 1 written with mask %X, blend %u, own surface %u: not supported yet (target 0 only)", mask, unsigned(desc.blend),
+                unsigned(m_own_surface));
+        return false;
+    }
+    if (m_rt1 == nullptr)
+    {
+        Rhi::TextureDesc td;
+        td.width = RenderWidth();
+        td.height = RenderHeight();
+        td.format = Rhi::Format::R8G8B8A8_UNORM;
+        td.render_target = true;
+        td.name = "eDRAM colour 1 (logical)";
+        m_rt1 = m_device->CreateTexture(td);
+        if (m_rt1 == nullptr)
+            return false;
+        const float zero[4] = {0, 0, 0, 0};
+        m_device->ClearTexture(*m_rt1, zero);
+        LOG_GPU(INFO, "Colour target 1: in use (pixel shader %016llX)", static_cast<unsigned long long>(m_ps));
+    }
+    return true;
 }
 
 uint32_t CommandProcessor::TargetWidth() const { return m_own_surface ? m_rt->Width() : RenderWidth(); }
