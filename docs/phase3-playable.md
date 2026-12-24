@@ -14,6 +14,26 @@ players drove separately, 60.0 fps, 0 stubs. Player 2 was scripted (`--press 2:R
 connected gamepad its own player, but two real gamepads were not tried. The keyboard and the first gamepad are both player 1.
 
 **Stub audit so far:** 0 stubs in the career opening, Custom Race, Quick Play, Split Screen, the Xbox Live message and
-the first Alias Manager page. Left: My Cars, Options, the rest of Alias Manager, career free roam.
+the first Alias Manager page, My Cars (add a car) and Options (Audio, Gameplay, Player, Controls). Left: the last Options
+pages, the rest of Alias Manager, the pause menu, career free roam.
+
+**Saves:** with one scratch `--save-dir`, a Lexus IS 300 was added in My Cars ("Saving O"), the game was closed, and the
+next start loaded the player and showed the car. Each write leaves a copy under `backups/454107D9/00000001/O/<time>/`.
+
+**Mods folder** (`patches/nfsmw/mods_archive.cpp`, `--mods-dir`): `<mods>/<path>` replaces the file the title asks for as
+`<path>`. The title looks for a file in up to three places, and the hooks make the first two answer "not here" when the
+mods folder has it, so that the disc open, already redirected to the mods folder, is used:
+
+| Place | Lookup | Instructions |
+| :--- | :--- | :--- |
+| Bundles kept in memory (`Global\GlobalMemoryFile.bin`) | `sub_823BA920` | `bl 0x823ba6e8`, `cmplw cr6,r6,r3`, `li r3,0` |
+| Archives (`NFS\ZDIR.BIN`, `ZZDATA<n>.BIN`) | `sub_823BB7E0` | `bl 0x823ba6e8`, `cmplw cr6,r9,r3`, `li r3,0` |
+| Disc | `NtCreateFile` | `runtime/kernel/vfs.cpp` |
+
+The index hash is `h = h * 33 + c` over the upper-case path with `\`, starting at `0xFFFFFFFF`; 194 of the 214 paths seen in
+the logs are in the index. Verified: a copy of `LANGUAGES\ENGLISH.BIN` with "Quick Race" changed to "Mods Work!" changed the
+main menu label, and a Custom Race ran with that file and five unmodified copies (`GLOBALA.BUN`, `GLOBALB.LZC`,
+`GAMEPLAY.LZC`, `FRONTB.LZC`, `LANGUAGETEXTURES.BIN`) read from the mods folder, 0 stubs. Limits: a mod of a different size
+was not tried, nor were the track streaming files.
 
 **Controls:** the loading screen's own Controls page matches the owner's list.

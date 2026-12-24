@@ -19,11 +19,10 @@ namespace Vfs
     void SetGameDirectory(const std::filesystem::path& dir);
     // Writable directory for d:\Save (created on demand).
     // Loose-file mods (CLAUDE.md /mods/): a file at <mods dir>\<path> replaces the disc file
-    // <path> (d:\, game:\ and \Device\Cdrom0\ paths) when the title opens it: the .Arch02
-    // archives, loose config files. A file in the archives, or in the disc's loose Game folder
-    // (the .vid movies), is replaced by <mods dir>\<archive path>, e.g. mods\interface\menu\
-    // movies\esrb.vid (patches/mods_archive.cpp and d:\Game\<path> here). Directory listings
-    // still show the disc. Empty path: no mods.
+    // <path> (d:\, game:\ and \Device\Cdrom0\ paths) when the title opens it. A file inside the
+    // title's archives is replaced the same way, by <mods dir>\<path as the title asks for it>, e.g.
+    // mods\LANGUAGES\ENGLISH.BIN (patches/nfsmw/mods_archive.cpp). Directory listings still show the
+    // disc. Empty path: no mods.
     void SetModsDirectory(const std::filesystem::path& dir);
     // True if the mods directory has a regular file at `relative` ('/' or '' separators).
     bool HasModFile(const std::string& relative);
