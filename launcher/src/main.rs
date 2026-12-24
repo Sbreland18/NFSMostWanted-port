@@ -77,7 +77,6 @@ fn grain_tile() -> Image {
     Image::from_rgba8(buffer)
 }
 
-/// Writes a snapshot as a 32-bit BMP (no image crate needed).
 /// The system's own fixed-width font where Consolas is not one of its fonts (fontconfig's choice).
 fn mono_font() -> Option<String> {
     if cfg!(windows) {
@@ -88,6 +87,7 @@ fn mono_font() -> Option<String> {
     Some(if name.trim().is_empty() { "DejaVu Sans Mono".into() } else { name.trim().to_string() })
 }
 
+/// Writes a snapshot as a 32-bit BMP (no image crate needed).
 fn write_bmp(path: &str, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
     let size = 54 + rgba.len() as u32;
     let mut out = Vec::with_capacity(size as usize);

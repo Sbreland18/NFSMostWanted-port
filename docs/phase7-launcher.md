@@ -37,13 +37,14 @@ games to one. Nothing was downloaded to build it: every crate in `Cargo.lock` wa
 Found by looking at the pages: Daylight had white text on white buttons, because the standard widgets followed Windows'
 dark mode. They now follow the launcher's theme.
 
-## Linux check (container, at 8637ad5, by the Linux thread)
+## Linux check (container, by the Linux thread)
 
-Launcher: 0 warnings, 30 tests passed and 3 ignored, with Rust 1.97.0 because 1.100.1 is not installed there. The AppImage was
-built. The window did not open: `libxkbcommon-x11` is missing on that machine, so the pages were drawn off screen. Host-only
-build: 0 warnings, 14 tests passed, 1 skipped (needs the game). Fixed since, and not yet run on Linux: free disk space was not read;
-the text font; the Direct3D choice; clang, CMake and X11/Wayland checks before a build; the UI sounds box; the AppImage runtime
-came from an unpinned download. Pages were also cut off at the smallest window, 900x600; they now fit (checked on Windows).
+At bd1abf7, with Rust 1.97.0 because the pinned 1.100.1 is not installed there: launcher 0 warnings, 31 tests passed, 3 ignored;
+the AppImage is built with the pinned tool's own runtime; free disk space matches `df`; pre-flight names an old CMake or clang and
+missing packages; all six pages fit at 900x600. Host-only build: 0 warnings, 14 tests passed, 1 skipped (needs the game).
+
+Not seen there: a real window (`libxkbcommon-x11` is missing on that machine, so the pages were drawn off screen), and a game
+build (no game files).
 
 ## Linux packages
 

@@ -10,8 +10,8 @@ Details: `phase7-launcher.md`.
 | Install, portable, uninstall, mods, logs, updates | done in scratch folders | `launcher/src/` |
 | Add to Steam | done on a made-up file | `launcher/src/steam.rs` |
 | Download page | written, not hosted | `launcher/web/` |
-| Linux launcher and AppImage | built at 8637ad5; fixes since then not yet run there | `launcher/packaging/linux/` |
-| v0.1.0 | not tagged | needs the owner |
+| Linux launcher and AppImage | built and tested at bd1abf7 with Rust 1.97.0; no real window seen | `launcher/packaging/linux/` |
+| v0.1.0 | Windows package made as a trial; not tagged | `launcher/tools/package.py`; needs the owner |
 
 **Not done**
 
@@ -20,4 +20,4 @@ Details: `phase7-launcher.md`.
 
 **Question for the owner**
 
-* Tag and publish v0.1.0 once the Linux build is in?
+* Tag and publish v0.1.0? The final `.AppImage` needs Rust 1.100.1 on the Linux machine first.
