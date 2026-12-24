@@ -75,3 +75,7 @@ Linux check at d018a6e, reported by the project's Linux thread (Ubuntu 24.04.5, 
 
 Linux check at 059b060, same thread, machine and options as Phase 4's: 664 steps, 0 warnings, 14 of 15 tests passed, `xex_unpack_nfsmw`
 skipped. `-Wall -Wextra`: the same 159 warnings.
+
+Linux check at 5a1eaf2, same thread, machine and options: 677 steps, 0 warnings, 14 of 15 tests passed, `xex_unpack_nfsmw` skipped
+(needs the game data). `NFSMWCompileCheck` built there: 13 objects from `patches/`, the game main and the runners, not linked.
+`-Wall -Wextra`: 159 first-party warnings, as before, none from those 13. No GPU, window or game run; NRD left out.

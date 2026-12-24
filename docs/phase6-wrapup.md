@@ -4,8 +4,8 @@ Details: `phase6-vulkan.md`.
 
 | Item | State | Where |
 | :--- | :--- | :--- |
-| Linux host-only build and tests | passed at 059b060 | `phase6-vulkan.md` |
-| Patches, runners and game main compiled in host-only builds | done on Windows; Linux to be checked | `runtime/CMakeLists.txt` |
+| Linux host-only build and tests | passed at 5a1eaf2 | `phase6-vulkan.md` |
+| Patches, runners and game main compiled in host-only builds | done on Windows and Linux | `runtime/CMakeLists.txt` |
 | `xex_unpack.py` | matches XenonRecomp's own reader | `tools/xex_unpack.py` |
 | Vulkan with the validation layer | 0 errors in two races | `tools/build_vulkan_layers.py` |
 | Steam Deck preset, 1280x800 | done on the dev PC with a simulated Deck GPU | `runtime/kernel/port_config.cpp` |

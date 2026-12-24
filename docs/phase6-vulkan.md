@@ -10,7 +10,7 @@ passed, `xex_unpack_nfsmw` skipped (needs game data). With `-Wall -Wextra` 159 f
 (needs CMake 3.30), and FSR, XeSS and Streamline (Windows only).
 
 A host-only build now also compiles the patches, the runners and `game_main.cpp` (`NFSMWCompileCheck` in `runtime/CMakeLists.txt`),
-with stand-in headers in place of the recompiled ones. They are not linked. On Windows: 0 warnings. Linux: to be checked. Before
+with stand-in headers in place of the recompiled ones. They are not linked. On Windows: 0 warnings. Linux: 0 warnings, all 13 objects, at 5a1eaf2. Before
 this, the Linux thread's `-fsyntax-only` pass over them, without `runner.cpp`, gave none.
 
 The plan's Linux pitfalls: per-component paths, SDK archives, skipping NRD on an older CMake and finding `libdxcompiler.so` are

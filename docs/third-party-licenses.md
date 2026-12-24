@@ -244,8 +244,8 @@ and `tools/` are pinned to a commit; none of them is modified unless stated.
 
 ## Launcher (Phase 7): Rust toolchain, Slint and the crates
 
-* **Rust 1.100.1.** Installed with rustup 1.29.3 for this user only, as Spencer approved for
-  Phase 7. It is pinned in `launcher/rust-toolchain.toml`. Rust is MIT OR Apache-2.0 and is a
+* **Rust 1.100.1.** Was already installed on the dev PC with rustup, for this user only. It is
+  pinned in `launcher/rust-toolchain.toml`. Rust is MIT OR Apache-2.0 and is a
   build tool only.
 * **Slint 1.19.1** is offered under GPL-3.0-only, the Slint Royalty-free Desktop License 2.0,
   or a commercial licence. The launcher uses the **Royalty-free License 2.0**. Its
@@ -254,20 +254,20 @@ and `tools/` are pinned to a commit; none of them is modified unless stated.
   * Slint may not be distributed on its own, outside the application.
   * The application may not expose Slint's APIs.
   * Licence notices in Slint's source may not be removed.
-* **Crates.** All are pinned by `launcher/Cargo.lock` (339 crates for Windows, with their
-  checksums). Licences, from `cargo metadata`:
+* **Crates.** All are pinned by `launcher/Cargo.lock`: 349 for Windows, build-time ones included. Licences, from
+  `cargo metadata` (2026-12-24):
 
 | Licence | Crates |
 |---|---|
-| MIT and/or Apache-2.0, in their various spellings | 225 |
-| MIT (including `zip`, for Save All Logs and mod archives) | 41 |
+| MIT and/or Apache-2.0, in their various spellings (one also Unicode-3.0) | 223 |
+| MIT | 42 |
 | Unicode-3.0 (the ICU4X data crates) | 27 |
-| Slint's three licences (the `i-slint-*` crates), used under Royalty-free 2.0 | 13 |
-| Apache-2.0 (including `zopfli`) | 12 |
+| Slint's three licences, used under Royalty-free 2.0 | 13 |
+| Apache-2.0 | 12 |
 | Zlib, or Zlib among options | 13 |
 | BSD-3-Clause, or among options | 7 |
-| BSL-1.0 (`clipboard-win`, `error-code`) | 2 |
-| Unlicense OR MIT, ISC, BSD-2-Clause, CC0 OR Apache, 0BSD among options | 7 |
+| BSL-1.0 | 2 |
+| Unlicense, ISC, BSD-2-Clause, CC0 or 0BSD, alone or among options | 10 |
 
 * Apart from Slint's own option, there is nothing copyleft. `bindgen` and `clang-sys` are
   build-time only.
@@ -362,4 +362,4 @@ repositories.
 
 | Tool | Version | SHA-256 | Licence | Use |
 |---|---|---|---|---|
-| appimagetool (`appimagetool-x86_64.AppImage`, GitHub release 1.9.1, not "continuous") | 1.9.1 | ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 | MIT; the type2 runtime it embeds in the AppImage is MIT | Pinned in `tools/fetch_sdks.py` (Linux only, `tools/appimagetool/`). Makes `BKTrilogyLauncher-x86_64.AppImage` (owner approved the download for this project, 2026-12-17), in the cloud Linux container |
+| appimagetool (`appimagetool-x86_64.AppImage`, GitHub release 1.9.1, not "continuous") | 1.9.1 | ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 | MIT; the type2 runtime it embeds in the AppImage is MIT | Pinned in `tools/fetch_sdks.py` (Linux only, `tools/appimagetool/`). Makes `NFSMostWantedLauncher-x86_64.AppImage`, in the cloud Linux container |

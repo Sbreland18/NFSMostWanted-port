@@ -7,6 +7,7 @@ translated to C++ ahead of time, with no CPU emulation at run time.
 > is built locally from the player's own legally obtained copy. This project is not affiliated with or endorsed
 > by the game's publisher; all icons and artwork here are original.
 
-Phase 0 (extraction and recompilation) is in progress: see [docs/phase0.md](docs/phase0.md),
-[docs/recomp-status.md](docs/recomp-status.md) and [docs/open-items.md](docs/open-items.md). The engineering
-specification is [CLAUDE.md](CLAUDE.md).
+The game runs on Windows with Direct3D 12 or Vulkan. It has not been run on Linux or a Steam Deck. The launcher in
+`launcher/` builds the game from your copy: see [docs/phase7-launcher.md](docs/phase7-launcher.md). There is no release yet.
+
+What is left: [docs/open-items.md](docs/open-items.md). The engineering specification is [CLAUDE.md](CLAUDE.md).

@@ -1,0 +1,45 @@
+# Phase 7: launcher and local builder
+
+`launcher/` (Rust 1.100.1, Slint 1.19.1). Started from the launcher of `Sbreland18/TheRoyaltyBox`, changed from three
+games to one. Nothing was downloaded to build it: every crate in `Cargo.lock` was already in the local cache.
+
+## What it does
+
+* **Garage, Spec Sheet, Your Disc, Workshop, Tuning, Mods & Tools** (`ui/app.slint`), plus About and Achievements.
+  Theme "Night Shift", with Daylight, High contrast and Reduced motion. Sounds are generated (`src/sounds.rs`).
+* **Your Disc** takes a GOD package, an `.iso` or an extracted folder and checks 49 files by SHA-256 against
+  `src/manifest_files.rs`, made from `docs/disc-sha256.txt` by `tools/make_manifest.py`.
+* **Workshop** runs pre-flight, extract, unpack, build XenonRecomp, translate, configure, compile and shader preparation
+  (`src/pipeline.rs`), with progress, a log and Cancel. A launcher that is not inside a checkout offers **Get source**.
+* **Play** passes `--config-dir`, `--save-dir` and `--mods-dir` of the selected profile (`src/setup.rs`).
+* Install for this user or run portable, uninstall, profiles, upscaler modules, DLSS 5 slot, mods with a load order,
+  Add to Steam, Save All Logs, Stable and Nightly updates.
+* `web/`: the download page. `tools/package.py`: packages the exe, licences, changelog and `SHA256SUMS`, and refuses an
+  exe that holds the packager's user folder path.
+
+## Verified (Windows 11, RTX 5090, 2026-12-24; all in scratch folders under `build/`)
+
+| What | Result |
+| :--- | :--- |
+| `cargo build --release --locked --offline` | 0 warnings |
+| `cargo test --release --locked --offline` with `NFSMW_COPY` = the owner's GOD package | 29 passed, 3 ignored |
+| the same copy test on an `.iso` made from the package, and on the extracted folder | 49 of 49 files each |
+| `--build-headless` from the GOD package | exit 0 in 2 min 31 s; 346 shader variants, 0 failed; 8.7 GB |
+| `--launch` | game presented 1,800 frames in 67 s, 0 ERROR lines; stopped by hand |
+| two mods with the same file, then `--launch` | "1 files override the disc" |
+| `--choose install`, `--choose portable`, `--uninstall` | files and shortcuts made; uninstall kept profiles, mods and settings |
+| `--add-to-steam` twice on a made-up `shortcuts.vdf` | one entry, backup written on the second run |
+| `--save-logs` | zip with diagnostic, log and mod list; no saves |
+| `real_remote` test (GitHub clone with submodules, check, apply) | passed, 80 s |
+| `python launcher/tools/package.py` | packaged; user name not found in the exe |
+
+Found by looking at the pages: Daylight had white text on white buttons, because the standard widgets followed Windows'
+dark mode. They now follow the launcher's theme.
+
+## Limits
+
+* The buttons were driven by command-line options and pictures, not by hand. Cancel, drag and drop, a controller, and
+  creating or deleting a profile in the window were not tried. `--uninstall --remove-profiles` is covered by a unit test only.
+* **Get source** followed by a build was not run as one piece: the clone was tested, the SDK download into a fresh clone was not.
+* A real Steam library, and a PC without the build tools, were not tried.
+* The exe is not signed.

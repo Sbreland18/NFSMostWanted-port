@@ -9,7 +9,8 @@
 * **Vulkan:** slower than D3D12 (70 to 86 fps against about 100 in a race), and reports no GPU time, so no dynamic resolution.
 * **Heaviest cutscene shots:** about 52 fps at around 9,000 draws a frame. The render thread is the limit and its time is
   spread thinly (hashing 7%, waiting for the game 13%, nothing else above 5%). Next: record draws on more than one thread.
-* **Launcher:** not copied from TheRoyaltyBox yet; it comes with its new manifest and theme in Phase 7.
+* **Launcher:** works on Windows (docs/phase7-launcher.md). Still to try: Linux, a real Steam library, a controller, and
+  Get source followed by a build on a PC without this checkout.
 * **Imports:** 114 of the 366 imports are logged stubs (88 xam, 26 xboxkrnl); audit as they are hit.
 * **`xex_unpack.py`:** matches XenonRecomp's own reader (docs/phase6-vulkan.md); not compared with XexTool's.
 * **Comments that name earlier games:** in `runtime/gpu/` and `runtime/kernel/`; no text the player sees.

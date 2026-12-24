@@ -27,7 +27,7 @@ else()
 endif()
 option(NFSMW_RHI_D3D12 "Build the D3D12 RHI backend (primary, Windows)" ${NFSMW_D3D12_DEFAULT})
 if(NFSMW_RHI_D3D12 AND NOT WIN32)
-    message(FATAL_ERROR "NFSMW_RHI_D3D12 needs Windows: configure with -DBK_RHI_D3D12=OFF")
+    message(FATAL_ERROR "NFSMW_RHI_D3D12 needs Windows: configure with -DNFSMW_RHI_D3D12=OFF")
 endif()
 # Host-only: the runtime libraries, the renderer and the unit tests without the recompiled game
 # code (recomp/generated is local, translated game code, never committed). On when that code is
