@@ -23,8 +23,6 @@ Dev PC, RTX 5090, 3440x1440. Details and numbers: `phase5-rt.md`.
 * Lamps, night, city and police scenes: need a later save.
 * The main menu keeps the title's own lighting.
 * A faint darker patch on one bumper with traced shadows.
-* The Linux build has not been checked since d018a6e.
-* The Vulkan validation layer is not built.
 
 **Questions for the owner**
 

@@ -70,3 +70,8 @@ Linux check at d018a6e, reported by the project's Linux thread (Ubuntu 24.04.5, 
 14 of 15 tests passed, `xex_unpack_nfsmw` skipped (needs game data). FSR, XeSS and Streamline (Windows only) and NRD (needs CMake
 3.30) are left out. `-Wall -Wextra` on first-party code: 159 warnings, as in Phase 0 (155 missing `pNext` initialisers in
 `vulkan_device.cpp`, 4 unused names in `imports.cpp`). Compiling and unit tests only: no game code, GPU or window.
+
+## Phase 5
+
+Linux check at 059b060, same thread, machine and options as Phase 4's: 664 steps, 0 warnings, 14 of 15 tests passed, `xex_unpack_nfsmw`
+skipped. `-Wall -Wextra`: the same 159 warnings.

@@ -147,7 +147,7 @@ namespace GuestMemory
                         -1, 0) != MAP_FAILED;
         };
         constexpr uint64_t kViewEOffset = 0x1000, kViewEEnd = kViewE + kPhysicalSize - kViewEOffset;
-        const int section = memfd_create("bk-guest-physical", MFD_CLOEXEC);
+        const int section = memfd_create("nfsmw-guest-physical", MFD_CLOEXEC);
         bool ok = section >= 0 && ftruncate(section, off_t(kPhysicalSize)) == 0 && commit(0, kViewA) && commit(kViewEEnd, kSize);
         for (uint64_t view : {kViewA, kViewC})
             ok = ok && mmap(base + view, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, section, 0) != MAP_FAILED;

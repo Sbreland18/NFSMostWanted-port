@@ -81,7 +81,7 @@ the only run of them in this phase.
 ## Vulkan
 
 The same path-traced race with reflections looks as on D3D12, 0 errors in 2 runs. One run spent 2.2 s building 57 compute pipelines
-the first time. The log gives no frame rate on Vulkan, so its speed is not known.
+the first time. The log gave no frame rate on Vulkan then (added in Phase 6).
 
 ## Photo Mode
 
