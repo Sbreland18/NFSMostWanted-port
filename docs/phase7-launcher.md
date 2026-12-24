@@ -37,14 +37,16 @@ games to one. Nothing was downloaded to build it: every crate in `Cargo.lock` wa
 Found by looking at the pages: Daylight had white text on white buttons, because the standard widgets followed Windows'
 dark mode. They now follow the launcher's theme.
 
-## Linux check (container, by the Linux thread)
+## Release v0.1.0 (2026-12-24)
 
-At bd1abf7, with Rust 1.97.0 because the pinned 1.100.1 is not installed there: launcher 0 warnings, 31 tests passed, 3 ignored;
-the AppImage is built with the pinned tool's own runtime; free disk space matches `df`; pre-flight names an old CMake or clang and
-missing packages; all six pages fit at 900x600. Host-only build: 0 warnings, 14 tests passed, 1 skipped (needs the game).
+Tag v0.1.0 at b2b57ef. Files: the `.exe`, the `.AppImage`, `SHA256SUMS`, both licence lists and the changelog. Downloaded again without
+a sign-in: all checksums match, and the downloaded `.exe` opens and says "up to date at v0.1.0". Uploaded with GitHub CLI 2.108.0
+(`build/ghcli/`, owner approved), signed out afterwards.
 
-Not seen there: a real window (`libxkbcommon-x11` is missing on that machine, so the pages were drawn off screen), and a game
-build (no game files).
+* **AppImage** (container, by the Linux thread): Rust 1.100.1, 0 warnings, 31 tests passed, 3 ignored. All six pages opened in a real
+  X11 window under Xvfb. Needs glibc 2.35 or newer. Not tried: a start through FUSE, and a game build (no game files there).
+* **Host-only build with NRD** (CMake 3.31.12): 704 steps, 0 warnings, 14 tests passed, 1 skipped (needs the game).
+* To do for the next release: put the Linux licence list inside the AppImage.
 
 ## Linux packages
 

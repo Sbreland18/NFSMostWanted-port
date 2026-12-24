@@ -10,14 +10,15 @@ Details: `phase7-launcher.md`.
 | Install, portable, uninstall, mods, logs, updates | done in scratch folders | `launcher/src/` |
 | Add to Steam | done on a made-up file | `launcher/src/steam.rs` |
 | Download page | written, not hosted | `launcher/web/` |
-| Linux launcher and AppImage | built and tested at bd1abf7 with Rust 1.97.0; no real window seen | `launcher/packaging/linux/` |
-| v0.1.0 | Windows package made as a trial; not tagged | `launcher/tools/package.py`; needs the owner |
+| Linux launcher and AppImage | built from the tag with Rust 1.100.1; 31 tests passed; all six pages opened in a real window | `launcher/packaging/linux/` |
+| v0.1.0 | published 2026-12-24 from tag v0.1.0 (b2b57ef), as the owner asked | GitHub releases |
 
 **Not done**
 
 * A run on Linux, a real Steam library, a controller in the launcher (see Limits in `phase7-launcher.md`).
 * Code signing and hosting the page: the owner's decision.
 
-**Question for the owner**
+**Questions for the owner**
 
-* Tag and publish v0.1.0? The final `.AppImage` needs Rust 1.100.1 on the Linux machine first.
+* Is a Linux PC or Steam Deck available for a first run of the game?
+* Should the download page (`launcher/web/`) be hosted? The releases page works without it.

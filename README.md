@@ -8,6 +8,7 @@ translated to C++ ahead of time, with no CPU emulation at run time.
 > by the game's publisher; all icons and artwork here are original.
 
 The game runs on Windows with Direct3D 12 or Vulkan. It has not been run on Linux or a Steam Deck. The launcher in
-`launcher/` builds the game from your copy: see [docs/phase7-launcher.md](docs/phase7-launcher.md). There is no release yet.
+`launcher/` builds the game from your copy: see [docs/phase7-launcher.md](docs/phase7-launcher.md). Download it from the
+[releases page](https://github.com/Sbreland18/NFSMostWanted-port/releases); v0.1.0 is an early version.
 
 What is left: [docs/open-items.md](docs/open-items.md). The engineering specification is [CLAUDE.md](CLAUDE.md).
