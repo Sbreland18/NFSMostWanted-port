@@ -581,10 +581,18 @@ endif()
 target_include_directories(${NFSMW_T}GpuVulkan PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/gpu")
 target_link_libraries(${NFSMW_T}GpuVulkan PRIVATE ${NFSMW_T}Kernel)
 
+# Called only on a CPU with AVX2 (command_processor_draw.cpp, GuestHash).
+if(MSVC)
+    set_source_files_properties(gpu/fast_hash_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+else()
+    set_source_files_properties(gpu/fast_hash_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+endif()
+
 # API-neutral renderer: RHI backend selection, command processor, presenter.
 add_library(${NFSMW_T}Gpu STATIC
     gpu/command_processor.cpp
     gpu/command_processor_draw.cpp
+    gpu/fast_hash_avx2.cpp
     gpu/material_overrides.cpp
     gpu/button_glyphs.cpp
     gpu/perf_overlay.cpp

@@ -36,6 +36,10 @@
 #define XXH_INLINE_ALL
 #include <xxhash.h>
 
+#include <SDL3/SDL_cpuinfo.h>
+
+uint64_t GuestHashAvx2(const uint8_t* data, size_t bytes); // fast_hash_avx2.cpp
+
 #ifdef _WIN32
 // kernel32 (DrawMarkersWanted); declared here rather than through windows.h, whose ERROR macro
 // would clash with LOG_GPU(ERROR, ...).
@@ -115,6 +119,13 @@ namespace
             return {}; // the target has the picture's aspect
         const float target = width / height, picture = float(w) / float(h);
         return target > picture ? PictureFit{picture / target, 1.0f} : PictureFit{1.0f, target / picture};
+    }
+
+    // XXH3 of guest bytes, with AVX2 where the CPU has it (the same value either way).
+    uint64_t GuestHash(const uint8_t* data, size_t bytes)
+    {
+        static const bool avx2 = SDL_HasAVX2();
+        return avx2 && bytes > 240 ? GuestHashAvx2(data, bytes) : XXH3_64bits(data, bytes); // up to 240 bytes XXH3 is scalar
     }
 
     // GPU endian swap (xenos.h Endian: 0 none, 1 8in16, 2 8in32, 3 16in32) as the XOR that
@@ -348,11 +359,11 @@ uint64_t CommandProcessor::SampledHash(const uint8_t* data, size_t bytes, size_t
     constexpr size_t kMaxRuns = 64, kRun = 64;
     runs = std::clamp<size_t>(runs, 2, kMaxRuns);
     if (bytes <= runs * kRun)
-        return XXH3_64bits(data, bytes);
+        return GuestHash(data, bytes);
     uint8_t sample[kMaxRuns * kRun];
     for (size_t i = 0; i < runs; i++)
         memcpy(sample + i * kRun, data + i * (bytes - kRun) / (runs - 1), kRun);
-    return XXH3_64bits(sample, runs * kRun);
+    return GuestHash(sample, runs * kRun);
 }
 
 // Guest buffer cache: a GPU copy of guest bytes (endian-swapped or converted), kept in chunks.
@@ -410,7 +421,7 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
             flush();
             continue;
         }
-        const uint64_t hash = XXH3_64bits(src.data, src.bytes);
+        const uint64_t hash = GuestHash(src.data, src.bytes);
         if (!k.uploaded)
         {
             const uint64_t spread = c % kFullCheckFrames;
@@ -2008,7 +2019,7 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         const uint64_t sampled = SampledHash(src, bytes);
         if (gt.uploaded && !gt.dynamic && sampled == gt.sampled && m_frames < gt.full_frame + kFullCheckFrames)
             return bound();
-        const uint64_t hash = XXH3_64bits(src, bytes);
+        const uint64_t hash = GuestHash(src, bytes);
         gt.full_frame = m_frames;
         gt.sampled = sampled;
         if (gt.uploaded && hash == gt.hash)

@@ -80,6 +80,11 @@ log; the game's own longest frame 73 ms), and no steps to catch up. The log's "L
 The pool passed 512 MB in the cutscene and is not trimmed. With `--gpu-validation` the cutscene gave only the ID 989
 messages already seen at start-up.
 
+**Render thread speed:** three changes that give the same results as before. `PhysicalToGuest` remembers the allocations it
+found (until any allocation or free; covered by `guest_memory_test`), guest bytes are hashed with AVX2 when the CPU has it
+(`fast_hash_avx2.cpp`), and shader hashes are remembered (`ShaderHash`). Cutscene, 10 s averages, one run before and two
+after: 48.6 to 52.4 and 52.3 fps in the heaviest stretch (about 9,000 draws a frame), 56.7 to 59.2 later, 60.0 at the end.
+
 **Sound output:** new log lines every 10 s count output gaps and late decoding. A race with several wall hits and the
 cutscene had no gaps; the first wall hit was heard within about 0.05 s of its picture.
 

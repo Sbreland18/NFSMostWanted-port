@@ -35,6 +35,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -350,6 +351,13 @@ private:
     WorkerPool m_prefetch_pool{4}; // 8 measured no better: the wait is lead time, not compile throughput
     uint32_t m_work_logged = 0, m_long_logged = 0;
     std::chrono::steady_clock::time_point m_last_swap_time{};
+    struct BytesHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view s) const; // XXH3
+    };
+    uint64_t ShaderHash(const uint32_t* microcode, uint32_t dwords);
+    std::unordered_map<std::string, uint64_t, BytesHash, std::equal_to<>> m_shader_hashes; // microcode -> HashDwords
     std::map<uint64_t, uint32_t> m_containers_by_microcode; // microcode hash -> container address
     std::map<uint64_t, Shader> m_shaders;                   // microcode hash -> shader
     uint64_t m_vs = 0, m_ps = 0;                            // currently loaded shaders

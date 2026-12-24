@@ -19,6 +19,9 @@
 #include <fstream>
 #include <string>
 
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+
 namespace
 {
     constexpr uint32_t PM4_DRAW_INDX = 0x22;
@@ -185,9 +188,28 @@ static bool HasNoExec(const uint32_t* dw, uint32_t dwords)
     return true;
 }
 
+size_t CommandProcessor::BytesHash::operator()(std::string_view s) const
+{
+    return size_t(XXH3_64bits(s.data(), s.size()));
+}
+
+// HashDwords goes byte by byte, and the title loads the same few hundred shaders thousands of
+// times a frame: remembered by the microcode itself, compared in full. GPU thread only.
+uint64_t CommandProcessor::ShaderHash(const uint32_t* microcode, uint32_t dwords)
+{
+    const std::string_view bytes(reinterpret_cast<const char*>(microcode), size_t(dwords) * 4);
+    if (const auto it = m_shader_hashes.find(bytes); it != m_shader_hashes.end())
+        return it->second;
+    const uint64_t hash = HashDwords(microcode, dwords);
+    if (m_shader_hashes.size() >= 8192) // not expected: a title that writes new microcode all the time
+        m_shader_hashes.clear();
+    m_shader_hashes.emplace(std::string(bytes), hash);
+    return hash;
+}
+
 void CommandProcessor::LoadShader(bool pixel, const uint32_t* microcode, uint32_t dwords, uint32_t source)
 {
-    const uint64_t hash = HashDwords(microcode, dwords);
+    const uint64_t hash = ShaderHash(microcode, dwords);
     auto [it, inserted] = m_shaders.try_emplace(hash);
     if (inserted)
     {
@@ -225,7 +247,7 @@ void CommandProcessor::PrefetchShader(bool pixel, uint32_t guest, uint32_t dword
     if (pixel || m_device == nullptr || dwords == 0 || dwords > 0x4000)
         return;
     auto microcode = ReadGuestDwords(guest, dwords);
-    const uint64_t hash = HashDwords(microcode.data(), dwords);
+    const uint64_t hash = ShaderHash(microcode.data(), dwords);
     if (m_prefetched.count(hash) != 0 || m_compiled.count({false, hash, 0, 0xFF}) != 0)
         return;
     auto task = std::make_shared<std::packaged_task<Prefetched()>>([device = m_device, microcode = std::move(microcode)] {
