@@ -1,4 +1,4 @@
-# Phase 3: playable (in progress)
+# Phase 3: playable
 
 2026-12-23, dev PC, RTX 5090, D3D12, scripted presses, empty save, scratch folders.
 
@@ -50,3 +50,26 @@ close up, coming back from Options still selects Options, and `off` shows the en
 **Split Screen with the keyboard and one controller** (bindings.ini `KeyboardSeparate`, off): gamepad n becomes user n + 1.
 Verified with `--virtual-pad` (a gamepad of SDL's own) and `--host-key`: the gamepad joined as player 2 and the W key drove
 only player 1's car. A real controller was not tried.
+
+**AI for player 2 (assessed, not built):** the script function `ForceAIControl` (`sub_82367150`, r3 = player number) asks the
+player's car for the interface `0x820E3D98` and calls its method 16 with `li r4,1`; `ClearAIControl` (`sub_823671E8`) is the
+same with `li r4,0`. A test build called it for player 2 in Split Screen: the AI drove the car for 48 s of a Circuit race,
+up to 121 mph, without a stop; 0 stubs. The test code was removed. Still to do if the owner wants it: joining player 2
+without a second controller, the car choice, and settings rows. Frame rate in that run was 51 to 58 fps.
+
+## Movie sound and picture
+
+The movie player is the XDK's own (XMEDIA). `sub_826DCCF0` sets its clock from the sound buffers that have finished playing,
+every fifth buffer, and `sub_826DCA50` works out how early or late each frame is. Measured on the attract movie (RTX 5090,
+D3D12) against Windows' own decoder: the frame of 0.901 s is presented at log 24.161 s, so the picture starts at 23.260 s;
+the sound handed to the output starts at 23.248 s. That is 12 ms apart. The output queue adds about 32 ms to the sound and the
+screen its own delay to the picture. The player's clock stayed within 12 ms over the 25 s logged.
+
+## Long drive
+
+A test build let the title's own AI drive player 1's car (`ForceAIControl`, see above; the code was removed). From the career
+opening: five runs of 265 to 900 s, no crash, 0 stubs, and 60 fps in the races. The longest, 15 minutes, went through the first race,
+the second race (won by the AI, results screen, prize), the story movies between them, and into the third race.
+
+Limits: the forced AI lost its way near the start of the third race and stayed there, so most of that run is one place.
+The runs did not reach the open city. Its stub audit and D-pad actions need a later save.

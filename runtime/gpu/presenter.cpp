@@ -387,6 +387,9 @@ void Presenter::OnSwap(const Video::SwapInfo& swap, Rhi::Texture* frame)
         char path[512];
         snprintf(path, sizeof(path), "%s-%g.bbuf", m_capture_prefix.c_str(), m_capture_seconds.back());
         m_device->CaptureNextPresent(path);
+        // the label is the time asked for; the log time is when the frame was really presented
+        LOG_GPU(INFO, "Capture %s: taken at window time %.3f s", path,
+                double(SDL_GetTicksNS() - m_init_time_ns) / double(SDL_NS_PER_SECOND));
         m_capture_seconds.pop_back();
     }
     m_overlay->OnFrame(SDL_GetTicksNS());
