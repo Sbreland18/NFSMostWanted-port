@@ -9,7 +9,6 @@
 * **Vulkan validation layer:** not built, so Vulkan has not been run with it.
 * **Heaviest cutscene shots:** about 52 fps at around 9,000 draws a frame. The render thread is the limit and its time is
   spread thinly (hashing 7%, waiting for the game 13%, nothing else above 5%). Next: record draws on more than one thread.
-* **Linux host-only build:** not run yet. It runs in a cloud container, which needs the repository on GitHub.
 * **Launcher:** not copied from TheRoyaltyBox yet; it comes with its new manifest and theme in Phase 7.
 * **Imports:** 114 of the 366 imports are logged stubs (88 xam, 26 xboxkrnl); audit as they are hit.
 * **`xex_unpack.py`:** output for this title has not been compared with XexTool's.

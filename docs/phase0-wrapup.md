@@ -6,8 +6,8 @@
 | Recompiler and shader translator forks, branch `nfsmw` | done | `tools/XenonRecomp`, `tools/XenosRecomp` |
 | Analysis counts | all 0 (first count was wrong, corrected) | `recomp-status.md` |
 | Full and Windows host-only builds, tests | 0 warnings, all pass | `recomp-status.md` |
+| Linux host-only build, tests (cloud) | 0 warnings, 15 pass, 1 skipped (needs game data) | `recomp-status.md` |
 
 **Not done**
 
-* Linux host-only build: needs a cloud container with access to the repository. Phase 0 is not complete without it.
 * `xex_unpack.py` was not compared with XexTool for this title.
