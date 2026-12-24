@@ -209,22 +209,34 @@ bool xenosTraceReflection(float3 direction, out float3 colour, out float3 averag
     ray.Direction = normalize(direction);
     ray.TMin = g_RayScreen.z;
     ray.TMax = g_RayScreen.w;
+    // A hit is not lit, so a car's own unlit inside would show as a dark streak in its paint: a
+    // material with its own shadow rule (flag 4, a car) within a car's length is passed through.
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(g_RayScene, RAY_FLAG_NONE, 1, ray);
-    q.Proceed();
-    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-        return false;
-    const uint prim = g_RayTable.Load((q.CommittedInstanceID() + q.CommittedGeometryIndex()) * 4u) + q.CommittedPrimitiveIndex();
-    uint lo = 0, hi = g_RayInfo.x; // the last draw whose first triangle is <= prim
-    while (hi - lo > 1u)
+    uint prim = 0;
+    uint4 draw = 0;
+    for (uint step = 0;; step++)
     {
-        const uint mid = (lo + hi) / 2u;
-        if (g_RayTable.Load((g_RayInfo.y + mid * 4u) * 4u) <= prim)
-            lo = mid;
-        else
-            hi = mid;
+        q.TraceRayInline(g_RayScene, RAY_FLAG_NONE, 1, ray);
+        q.Proceed();
+        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+            return false;
+        prim = g_RayTable.Load((q.CommittedInstanceID() + q.CommittedGeometryIndex()) * 4u) + q.CommittedPrimitiveIndex();
+        uint lo = 0, hi = g_RayInfo.x; // the last draw whose first triangle is <= prim
+        while (hi - lo > 1u)
+        {
+            const uint mid = (lo + hi) / 2u;
+            if (g_RayTable.Load((g_RayInfo.y + mid * 4u) * 4u) <= prim)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        draw = g_RayTable.Load4((g_RayInfo.y + lo * 4u) * 4u);
+        if ((draw.w & 4u) == 0u || q.CommittedRayT() >= 4.0)
+            break;
+        if (step == 7u)
+            return false;
+        ray.TMin = q.CommittedRayT() + 0.01;
     }
-    const uint4 draw = g_RayTable.Load4((g_RayInfo.y + lo * 4u) * 4u);
     if ((draw.w & 1u) == 0u)
         return false;
     const uint v = prim * 96u;

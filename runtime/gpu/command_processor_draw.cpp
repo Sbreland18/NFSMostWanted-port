@@ -4867,7 +4867,9 @@ float4 main(float4 pos : SV_Position) : SV_Target
                 near += 1.0;
             }
         }
-    return float4(all > 0.0 ? light / all : 0.0, near > 0.0 ? open / near : 1.0);
+    // The occlusion weakens the light of the sky, not the sun's or a lamp's; what the sky gives is
+    // about 0.6 of this title's light, and all of it would turn a car's underside black.
+    return float4(all > 0.0 ? light / all : 0.0, near > 0.0 ? lerp(1.0, open / near, 0.6) : 1.0);
 }
 )HLSL";
         static std::vector<uint8_t> s_vs, s_ps; // the pipeline's bytecode (one pipeline per process)

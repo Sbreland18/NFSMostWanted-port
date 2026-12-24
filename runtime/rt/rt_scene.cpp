@@ -1185,7 +1185,7 @@ float Occluder(RayDesc ray)
         {
             const uint prim = Prim(a.CandidateInstanceID(), a.CandidateGeometryIndex(), a.CandidatePrimitiveIndex());
             const uint4 draw = FindDraw(prim);
-            if ((draw.w & 1u) == 0u || SampleDraw(prim, draw, a.CandidateTriangleBarycentrics(), 1.0).a >= 0.5)
+            if ((draw.w & 1u) == 0u || SampleDraw(prim, draw, a.CandidateTriangleBarycentrics(), 0.02).a >= 0.5)
                 a.CommitNonOpaqueTriangleHit();
         }
         if (a.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
@@ -2716,7 +2716,11 @@ void RtScene::BuildHitTable(const CapturedScene& scene)
         data.push_back(d.first_vertex / 3);
         data.push_back(d.texture);
         data.push_back(d.sampler);
-        data.push_back((d.has_texture ? 1u : 0u) | (d.alpha_test ? 2u : 0u));
+        uint32_t own_shadow = 0;
+        for (const Video::ShadowMaterial& m : Video::ShadowMaterials())
+            if (m.pixel_shader == d.ps)
+                own_shadow = 4u;
+        data.push_back((d.has_texture ? 1u : 0u) | (d.alpha_test ? 2u : 0u) | own_shadow);
     }
     for (const KeptHit& k : m_kept_hits) // after the frame's: their triangles come after its own
     {
