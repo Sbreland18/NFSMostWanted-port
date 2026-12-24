@@ -814,6 +814,7 @@ namespace
                         const D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(uint32_t(target.rtv));
                         const float black[4] = {0, 0, 0, 1};
                         m_list->ClearRenderTargetView(rtv, black, 0, nullptr);
+                        m_bound = {};
                         m_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
                         const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
                         m_list->RSSetViewports(1, &vp);
@@ -880,6 +881,7 @@ namespace
             const D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(uint32_t(target.rtv));
             const float clear[4] = {0, 0, 0, 0};
             m_list->ClearRenderTargetView(rtv, clear, 0, nullptr);
+            m_bound = {};
             m_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
             m_list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
@@ -1474,6 +1476,7 @@ namespace
                     constants.color[7] = m_hdr ? m_hdr_black : 0.0f;               // g_Color1.w
                     constants.color[11] = m_hdr && m_test_pattern ? 1.0f : 0.0f; // g_Color2.w
                     TransitionPending();
+                    m_bound = {};
                     m_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
                     const D3D12_VIEWPORT vp{(float(m_width) - w) * 0.5f, (float(m_height) - h) * 0.5f, w, h, 0.0f, 1.0f};
                     const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
@@ -3113,6 +3116,7 @@ namespace
             m_list->SetPipelineState(static_cast<D3D12ComputePipeline&>(pipeline).state.Get());
             m_list->Dispatch(x, y, z);
             m_current_pipeline = nullptr; // the next draw sets its graphics pipeline again
+            m_bound = {};
         }
 
         // A ray generation pipeline (CreateRayGenPipeline): a DXR state object of the one shader,
@@ -3216,6 +3220,7 @@ namespace
             CheckMarked(p.name);
             m_list4->DispatchRays(&d);
             m_current_pipeline = nullptr; // the next draw sets its graphics pipeline again
+            m_bound = {};
         }
 
         std::unique_ptr<Rhi::ComputePipeline> CreateFixedComputePipeline(const Rhi::FixedComputeDesc& desc, std::string& error) override
@@ -3380,6 +3385,7 @@ namespace
             m_list->SetPipelineState(p.state.Get());
             m_list->Dispatch(x, y, z);
             m_current_pipeline = nullptr; // the next draw sets its graphics pipeline again
+            m_bound = {};
             // As BindRootState: no bindings of this pipeline's views stay for later draws to check.
             m_list->SetComputeRootSignature(m_compute_root != nullptr ? m_compute_root.Get() : m_root_signature.Get());
         }
@@ -3819,6 +3825,12 @@ namespace
                 return;
             Use(b, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER);
             const D3D12_VERTEX_BUFFER_VIEW view{b.resource->GetGPUVirtualAddress() + offset, size, stride};
+            if (slot < std::size(m_bound.vertex_buffers))
+            {
+                if (memcmp(&m_bound.vertex_buffers[slot], &view, sizeof(view)) == 0)
+                    return;
+                m_bound.vertex_buffers[slot] = view;
+            }
             m_list->IASetVertexBuffers(slot, 1, &view);
         }
 
@@ -3830,6 +3842,9 @@ namespace
             Use(b, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER);
             const D3D12_INDEX_BUFFER_VIEW view{b.resource->GetGPUVirtualAddress() + offset, size,
                                                index32 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT};
+            if (memcmp(&m_bound.index_buffer, &view, sizeof(view)) == 0)
+                return;
+            m_bound.index_buffer = view;
             m_list->IASetIndexBuffer(&view);
         }
 
@@ -4126,9 +4141,21 @@ namespace
         void SetConstants(Rhi::ConstantBlock block, const void* data, uint32_t size) override
         {
             Upload u;
-            if (!EnsureOpen() || !Allocate(size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, u))
+            if (!EnsureOpen())
+                return;
+            // The same constants as the last draw's stay bound (many draws change one of the two sets).
+            const uint32_t slot = uint32_t(block);
+            const bool kept = block != Rhi::ConstantBlock::Previous && slot < std::size(m_kept_constants) && size <= sizeof(m_kept_constants[0]);
+            if (kept && m_bound.constant_bytes[slot] == size && memcmp(m_kept_constants[slot], data, size) == 0)
+                return;
+            if (!Allocate(size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, u))
                 return;
             memcpy(u.cpu, data, size);
+            if (kept)
+            {
+                memcpy(m_kept_constants[slot], data, size);
+                m_bound.constant_bytes[slot] = size;
+            }
             m_list->SetGraphicsRootConstantBufferView(block == Rhi::ConstantBlock::Previous ? UINT(kRootPreviousConstants) : UINT(block), u.gpu);
         }
 
@@ -4139,6 +4166,8 @@ namespace
                 return;
             memcpy(u.cpu, data, size);
             const D3D12_VERTEX_BUFFER_VIEW view{u.gpu, size, stride};
+            if (slot < std::size(m_bound.vertex_buffers))
+                m_bound.vertex_buffers[slot] = view;
             m_list->IASetVertexBuffers(slot, 1, &view);
         }
 
@@ -4149,6 +4178,7 @@ namespace
                 return;
             memcpy(u.cpu, data, size);
             const D3D12_INDEX_BUFFER_VIEW view{u.gpu, size, index32 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT};
+            m_bound.index_buffer = view;
             m_list->IASetIndexBuffer(&view);
         }
 
@@ -4392,6 +4422,7 @@ namespace
             if (m_current_pipeline->stream_output)
             {
                 // Capture draw: vertex shader and stream output only.
+                m_bound = {};
                 if (m_stream_output == nullptr)
                     return false;
                 TransitionPending();
@@ -4415,19 +4446,45 @@ namespace
                 Use(*m_current_rt2, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 rtvs[rtv_count++] = Rtv(uint32_t(m_current_rt2->rtv));
             }
+            D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
             if (m_current_depth != nullptr)
             {
                 Use(*m_current_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-                const D3D12_CPU_DESCRIPTOR_HANDLE dsv = Dsv(uint32_t(m_current_depth->dsv));
-                m_list->OMSetRenderTargets(rtv_count, rtvs, FALSE, &dsv);
+                dsv = Dsv(uint32_t(m_current_depth->dsv));
             }
-            else
-                m_list->OMSetRenderTargets(rtv_count, rtvs, FALSE, nullptr);
-            m_list->RSSetViewports(1, &m_viewport);
-            m_list->RSSetScissorRects(1, &m_scissor);
-            m_list->OMSetStencilRef(m_stencil_ref);
-            m_list->SetPipelineState(m_current_pipeline->state.Get());
-            m_list->IASetPrimitiveTopology(m_current_pipeline->topology);
+            // Only what differs from the last draw (m_bound).
+            if (!m_bound.targets || rtvs[0].ptr != m_bound.rtvs[0].ptr || rtvs[1].ptr != m_bound.rtvs[1].ptr || dsv.ptr != m_bound.dsv.ptr)
+            {
+                m_list->OMSetRenderTargets(rtv_count, rtvs, FALSE, dsv.ptr != 0 ? &dsv : nullptr);
+                m_bound.targets = true;
+                m_bound.rtvs[0] = rtvs[0];
+                m_bound.rtvs[1] = rtvs[1];
+                m_bound.dsv = dsv;
+            }
+            if (!m_bound.area || memcmp(&m_viewport, &m_bound.viewport, sizeof(m_viewport)) != 0 ||
+                memcmp(&m_scissor, &m_bound.scissor, sizeof(m_scissor)) != 0)
+            {
+                m_list->RSSetViewports(1, &m_viewport);
+                m_list->RSSetScissorRects(1, &m_scissor);
+                m_bound.area = true;
+                m_bound.viewport = m_viewport;
+                m_bound.scissor = m_scissor;
+            }
+            if (m_bound.stencil_ref != int32_t(m_stencil_ref))
+            {
+                m_list->OMSetStencilRef(m_stencil_ref);
+                m_bound.stencil_ref = int32_t(m_stencil_ref);
+            }
+            if (m_bound.pipeline != m_current_pipeline->state.Get())
+            {
+                m_list->SetPipelineState(m_current_pipeline->state.Get());
+                m_bound.pipeline = m_current_pipeline->state.Get();
+            }
+            if (m_bound.topology != m_current_pipeline->topology)
+            {
+                m_list->IASetPrimitiveTopology(m_current_pipeline->topology);
+                m_bound.topology = m_current_pipeline->topology;
+            }
             return true;
         }
 
@@ -4437,6 +4494,7 @@ namespace
         // after Dear ImGui has drawn with its own root signature).
         void BindRootState()
         {
+            m_bound = {};
             ID3D12DescriptorHeap* heaps[] = {m_srv_heap.Get(), m_sampler_heap.Get()};
             m_list->SetDescriptorHeaps(2, heaps);
             m_list->SetGraphicsRootSignature(m_root_signature.Get());
@@ -4763,6 +4821,7 @@ namespace
             const D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(uint32_t(target.rtv));
             const float clear[4] = {0, 0, 0, 0};
             m_list->ClearRenderTargetView(rtv, clear, 0, nullptr);
+            m_bound = {};
             m_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
             ImGui_ImplDX12_RenderDrawData(m_overlay_data, m_list.Get());
             BindRootState(); // Dear ImGui set its own root signature
@@ -4773,6 +4832,7 @@ namespace
                 float paper_white, peak;
             } constants{TextureIndex(*m_overlay_target, Rhi::Swizzle{}), 0 /* point clamp */, m_paper_white, m_peak};
             TransitionPending();
+            m_bound = {};
             m_list->OMSetRenderTargets(1, &back_rtv, FALSE, nullptr);
             const D3D12_VIEWPORT vp{0.0f, 0.0f, float(m_width), float(m_height), 0.0f, 1.0f};
             const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
@@ -5263,6 +5323,23 @@ namespace
         D3D12Texture* m_current_rt2 = nullptr; // SetRenderTargets' second target
         D3D12Texture* m_current_depth = nullptr;
         D3D12Pipeline* m_current_pipeline = nullptr;
+        // What the command list has bound for draws, so that a draw sets only what differs. Reset
+        // (= {}) wherever something else sets list state: a new list, the root state, compute
+        // passes, SDKs, Dear ImGui, the blits.
+        struct Bound
+        {
+            bool targets = false, area = false;
+            D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2]{}, dsv{};
+            D3D12_VIEWPORT viewport{};
+            D3D12_RECT scissor{};
+            int32_t stencil_ref = -1;
+            ID3D12PipelineState* pipeline = nullptr;
+            D3D12_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+            D3D12_VERTEX_BUFFER_VIEW vertex_buffers[16]{};
+            D3D12_INDEX_BUFFER_VIEW index_buffer{};
+            uint32_t constant_bytes[4]{}; // 0: none; the bytes are in m_kept_constants
+        } m_bound;
+        alignas(64) uint8_t m_kept_constants[4][4096]{};
         std::vector<D3D12Texture*> m_pending_srv;
         D3D12_VIEWPORT m_viewport{};
         D3D12_RECT m_scissor{};

@@ -173,10 +173,13 @@ namespace GuestMemory
         if (base == nullptr)
             return false;
         g_base = base;
+        g_host_base = base;
         LOG_KERNEL(INFO, "Guest memory: 4 GB at host %p (0xA0000000, 0xC0000000 and 0xE0000000 views share 512 MB physical)",
                    static_cast<void*>(g_base));
         return true;
     }
+    uint8_t* g_host_base = nullptr;
+
     uint8_t* Base()
     {
         return g_base;
@@ -407,14 +410,14 @@ namespace GuestMemory
     uint32_t PhysicalToGuest(uint32_t phys)
     {
         // The GPU thread asks this several times a draw: each thread remembers the allocation last
-        // found for each megabyte (hashed), until any allocation or free.
+        // found for each 64 KB (hashed), until any allocation or free.
         struct Known
         {
             uint32_t changes = 0, start = 0, size = 0, view = 0;
         };
-        thread_local Known known[64];
+        thread_local Known known[1024];
         const uint32_t changes = g_physical_changes.load(std::memory_order_acquire); // before the look-up
-        Known& k = known[(phys >> 20) & 63];
+        Known& k = known[(phys >> 16) & 1023];
         if (k.changes == changes && phys - k.start < k.size)
             return k.view + phys - (k.view == 0xE0000000 ? 0x1000 : 0);
         uint32_t start = 0, size = 0;
@@ -447,15 +450,6 @@ namespace GuestMemory
         return uint32_t(static_cast<const uint8_t*>(host) - g_base);
     }
 
-    void Write32(uint32_t guest_addr, uint32_t value)
-    {
-        uint8_t* p = g_base + guest_addr;
-        p[0] = uint8_t(value >> 24);
-        p[1] = uint8_t(value >> 16);
-        p[2] = uint8_t(value >> 8);
-        p[3] = uint8_t(value);
-    }
-
     void Write8(uint32_t guest_addr, uint8_t value)
     {
         g_base[guest_addr] = value;
@@ -476,11 +470,6 @@ namespace GuestMemory
     {
         Write32(guest_addr, uint32_t(value >> 32));
         Write32(guest_addr + 4, uint32_t(value));
-    }
-
-    uint32_t Read32(uint32_t guest_addr)
-    {
-        return BE32(g_base + guest_addr);
     }
 
     void Read32Array(uint32_t guest_addr, uint32_t count, uint32_t* out)

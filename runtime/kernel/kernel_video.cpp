@@ -142,9 +142,16 @@ namespace
     std::atomic<uint32_t> g_cp_rptr{0};
     std::atomic<uint32_t> g_cp_wait_info{0}, g_cp_wait_address{0}, g_cp_wait_reference{0}, g_cp_wait_mask{0};
     std::atomic<bool> g_cp_waiting{false};
-    std::mutex g_cp_recent_mutex;
-    std::array<std::array<uint32_t, 4>, 16> g_cp_recent{}; // last packets (header, d0, d1, d2), oldest first after rotation
-    uint32_t g_cp_recent_next = 0;
+    std::array<std::array<std::atomic<uint32_t>, 4>, 16> g_cp_recent{}; // last packets (header, d0, d1, d2), oldest first after rotation
+    std::atomic<uint32_t> g_cp_recent_next{0};
+    uint32_t g_shader_constants_version[2] = {1, 1}; // Video::ShaderConstantsVersion
+    void NoteConstantWrite(uint32_t first, uint32_t count)
+    {
+        if (first < 0x4400 && first + count > 0x4000)
+            g_shader_constants_version[0]++;
+        if (first < 0x4800 && first + count > 0x4400)
+            g_shader_constants_version[1]++;
+    }
     Video::SwapIssuedHandler g_swap_issued_handler;
 
     // Scene cameras of the last frames, by frame number (slot = frame % size). The game thread
@@ -207,6 +214,11 @@ namespace
             if (index == kRegCoherStatusHost)
                 value &= ~0x80000000u;
             GuestMemory::Write32(kRegisterBase + index * 4, value);
+            if (index >= 0x2000) // state and constants: none of the registers below
+            {
+                NoteConstantWrite(index, 1);
+                return;
+            }
             if (index == kRegDcLut30Color)
             {
                 // The title's D3D library writes each entry (R << 20 | G << 10 | B) and then the next
@@ -453,8 +465,13 @@ namespace
             recent[recent_next++ % recent.size()] = {h, rd(at + 1), rd(at + 2), rd(at + 3)};
             if ((h >> 30) == 3 || depth == 0)
             {
-                std::lock_guard lock(g_cp_recent_mutex);
-                g_cp_recent[g_cp_recent_next++ % g_cp_recent.size()] = {h, rd(at + 1), rd(at + 2), rd(at + 3)};
+                // Only for the report of a stuck command processor: written without a lock.
+                const uint32_t next = g_cp_recent_next.load(std::memory_order_relaxed);
+                auto& r = g_cp_recent[next % g_cp_recent.size()];
+                r[0].store(h, std::memory_order_relaxed);
+                for (uint32_t k = 1; k < 4; k++)
+                    r[k].store(rd(at + k), std::memory_order_relaxed);
+                g_cp_recent_next.store(next + 1, std::memory_order_relaxed);
             }
             switch (h >> 30)
             {
@@ -971,12 +988,11 @@ void Video::LogGpuState()
         LOG_GPU(ERROR, "  in WAIT_REG_MEM %08X on %s 0x%08X (ref %08X mask %08X)", g_cp_wait_info.load(),
                 (g_cp_wait_info.load() & 0x10) != 0 ? "memory" : "register", g_cp_wait_address.load(), g_cp_wait_reference.load(),
                 g_cp_wait_mask.load());
-    std::lock_guard lock(g_cp_recent_mutex);
     for (uint32_t k = 0; k < g_cp_recent.size(); k++)
     {
         const auto& r = g_cp_recent[(g_cp_recent_next + k) % g_cp_recent.size()];
         if (r[0] != 0)
-            LOG_GPU(ERROR, "  recent packet: %08X %08X %08X %08X", r[0], r[1], r[2], r[3]);
+            LOG_GPU(ERROR, "  recent packet: %08X %08X %08X %08X", r[0].load(), r[1].load(), r[2].load(), r[3].load());
     }
 }
 
@@ -1121,8 +1137,29 @@ void Video::ReadRegisters(uint32_t first, uint32_t count, uint32_t* out)
 
 void Video::WriteRegister(uint32_t index, uint32_t value)
 {
-    if (index < kRegisterCount)
-        GuestMemory::Write32(kRegisterBase + index * 4, value);
+    if (index >= kRegisterCount)
+        return;
+    GuestMemory::Write32(kRegisterBase + index * 4, value);
+    NoteConstantWrite(index, 1);
+}
+
+void Video::WriteRegisters(uint32_t first, uint32_t count, const uint32_t* values)
+{
+    if (first >= kRegisterCount)
+        return;
+    count = std::min(count, kRegisterCount - first);
+    uint8_t* p = GuestMemory::Base() + kRegisterBase + size_t(first) * 4;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const uint32_t v = __builtin_bswap32(values[i]);
+        std::memcpy(p + 4 * size_t(i), &v, 4);
+    }
+    NoteConstantWrite(first, count);
+}
+
+uint32_t Video::ShaderConstantsVersion(uint32_t pixel)
+{
+    return g_shader_constants_version[pixel & 1];
 }
 
 namespace Video

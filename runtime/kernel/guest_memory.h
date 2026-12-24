@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@ namespace GuestMemory
     // Reserve and commit the 4 GB space. Returns false on failure (logged).
     bool Init();
     uint8_t* Base();
+    extern uint8_t* g_host_base; // Base(), for the inline loads and stores below (the GPU thread's registers)
 
     // Load an unencrypted, uncompressed XEX2 (default_unpacked.xex) at its load address.
     // Returns the entry point (0 on failure, logged).
@@ -99,10 +101,19 @@ namespace GuestMemory
     // Big-endian guest stores/loads for runtime code (never cast raw guest memory, §6).
     void Write8(uint32_t guest_addr, uint8_t value);
     void Write16(uint32_t guest_addr, uint16_t value);
-    void Write32(uint32_t guest_addr, uint32_t value);
+    inline void Write32(uint32_t guest_addr, uint32_t value)
+    {
+        value = __builtin_bswap32(value);
+        std::memcpy(g_host_base + guest_addr, &value, 4);
+    }
     void Write64(uint32_t guest_addr, uint64_t value);
     uint16_t Read16(uint32_t guest_addr);
-    uint32_t Read32(uint32_t guest_addr);
+    inline uint32_t Read32(uint32_t guest_addr)
+    {
+        uint32_t v;
+        std::memcpy(&v, g_host_base + guest_addr, 4);
+        return __builtin_bswap32(v);
+    }
     uint64_t Read64(uint32_t guest_addr);
     // count consecutive big-endian words from guest_addr into out (host order), in one pass.
     void Read32Array(uint32_t guest_addr, uint32_t count, uint32_t* out);

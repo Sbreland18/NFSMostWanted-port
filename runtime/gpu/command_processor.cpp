@@ -273,8 +273,7 @@ void CommandProcessor::SetConstant(const uint32_t* data, uint32_t count)
         return;
     }
     const uint32_t index = base + (data[0] & 0x7FF);
-    for (uint32_t k = 1; k < count; k++)
-        Video::WriteRegister(index + k - 1, data[k]);
+    Video::WriteRegisters(index, count - 1, data + 1);
 }
 
 void CommandProcessor::LoadAluConstant(const uint32_t* data, uint32_t count)
@@ -289,8 +288,9 @@ void CommandProcessor::LoadAluConstant(const uint32_t* data, uint32_t count)
         return;
     }
     const uint32_t index = base + (data[1] & 0x7FF), dwords = data[2] & 0xFFF;
-    for (uint32_t k = 0; k < dwords; k++)
-        Video::WriteRegister(index + k, GuestMemory::Read32(guest + 4 * k));
+    uint32_t values[0x1000];
+    GuestMemory::Read32Array(guest, dwords, values);
+    Video::WriteRegisters(index, dwords, values);
 }
 
 // VGT_DRAW_INITIATOR: bits 0-5 primitive type, 6-7 index source (0 = DMA, 1 = immediate,
@@ -656,6 +656,12 @@ void CommandProcessor::EndFrame(uint64_t swap_index)
     }
     EvictGuestBuffers();
     m_frames++;
+    // The clock of the full checks (kFullCheckFrames): frames, but at most 60 a second.
+    if (const auto now = std::chrono::steady_clock::now(); now - m_check_time >= std::chrono::microseconds(16000))
+    {
+        m_check_time = now;
+        m_check_clock++;
+    }
     const bool changed = !(m_frame == m_last_logged);
     if ((m_frames <= 3 || changed) && m_summaries < 200)
     {

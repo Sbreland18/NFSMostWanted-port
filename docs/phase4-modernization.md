@@ -37,3 +37,25 @@ Limits:
   not perfectly even there.
 * In menus at over 1,000 fps the title's world clock runs about 10% fast; nothing seen depends on it there.
 * Opponents' pace and race timers were not compared yet.
+
+## Drawing speed
+
+Unlocked races are limited by the thread that translates the title's draws (5,200 a frame at a race start); the GPU needs
+1.5 ms a frame. What was cut, in `runtime/gpu` and `runtime/kernel`:
+
+* A quad, fan or rectangle draw read its whole vertex buffer. It now reads the vertices its indices reach.
+* The command list was given its targets, viewport, pipeline, buffers and constants at every draw. Now only what differs.
+* Guest address look-ups remember 1,024 blocks of 64 KB instead of 64 of 1 MB, so they rarely take the lock.
+* Register reads and writes are inline, constants are written as a block, and the shader constants are read again only after
+  a write to them.
+* Full checks of unchanged textures and buffers run every 30 sixtieths of a second, not every 30 frames.
+
+Verified: Custom Race, same presses (`--press RT@85:28`), VSync off, fps over each 10 s from log time 84 to 124:
+
+| | 84 | 94 | 104 | 114 | 124 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Before | 66.0 | 73.3 | 70.6 | 77.1 | |
+| After | 96.8 | 104.3 | 97.6 | 107.6 | 125.6 |
+
+Nine captures from the menus and the race show no missing or wrong geometry; the title and level tests pass on D3D12, the
+level test on Vulkan.

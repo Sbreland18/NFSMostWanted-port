@@ -333,7 +333,7 @@ void CommandProcessor::ExecuteDraw(uint32_t opcode, const uint32_t* data, uint32
     }
 }
 
-bool CommandProcessor::ReadVertexBuffer(uint32_t fetch_constant, std::vector<uint8_t>& out)
+bool CommandProcessor::ReadVertexBuffer(uint32_t fetch_constant, std::vector<uint8_t>& out, uint64_t begin, uint64_t end)
 {
     const uint32_t d0 = R(Reg::FETCH_CONSTANTS + 2 * fetch_constant), d1 = R(Reg::FETCH_CONSTANTS + 2 * fetch_constant + 1);
     if ((d0 & 3) != 3) // xenos.h FetchConstantType::kVertex
@@ -349,8 +349,10 @@ bool CommandProcessor::ReadVertexBuffer(uint32_t fetch_constant, std::vector<uin
                 size);
         return false;
     }
-    out.resize(size);
-    CopySwapped(out.data(), src, size, d1 & 3);
+    begin = std::min<uint64_t>(begin, size);
+    end = std::clamp<uint64_t>(end, begin, size);
+    out.resize(size_t(end - begin));
+    CopySwapped(out.data(), src + begin, uint32_t(end - begin), d1 & 3);
     return true;
 }
 
@@ -416,7 +418,7 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
         // A chunk never seen to change: sampled hash each frame, full hash every
         // kFullCheckFrames frames (as guest textures).
         const uint64_t sampled = always ? 0 : SampledHash(src.data, src.bytes, 4);
-        if (k.uploaded && !k.dynamic && !always && sampled == k.sampled && m_frames < k.full_frame + kFullCheckFrames)
+        if (k.uploaded && !k.dynamic && !always && sampled == k.sampled && m_check_clock < k.full_frame + kFullCheckFrames)
         {
             flush();
             continue;
@@ -425,10 +427,10 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
         if (!k.uploaded)
         {
             const uint64_t spread = c % kFullCheckFrames;
-            k.full_frame = m_frames >= spread ? m_frames - spread : 0;
+            k.full_frame = m_check_clock >= spread ? m_check_clock - spread : 0;
         }
         else
-            k.full_frame = m_frames;
+            k.full_frame = m_check_clock;
         if (k.uploaded && hash == k.hash)
         {
             if (!always)
@@ -579,10 +581,9 @@ bool CommandProcessor::GpuGeometry(uint32_t opcode, const uint32_t* data, uint32
             LogOnce("Index buffer 0x%08X (%u bytes) is not in allocated physical memory", phys, bytes);
             return false;
         }
-        // One chunk, checked on every use (index buffers are keyed by the exact bytes a draw reads).
+        // One chunk, keyed by the exact bytes a draw reads: small ones are checked in full on every use,
+        // larger ones as vertex buffers are (once a frame until seen to change).
         GuestBuffer& e = m_guest_buffers[{0, phys, index_count, (index32 ? 4u : 0u) | endian, 0}]; e.used_frame = m_frames;
-        if (!e.chunks.empty())
-            e.chunks[0].dynamic = true;
         if (!RefreshGuestChunks(e, bytes, 1, 0, 0, "guest index buffer", [&](uint32_t) { return ChunkSource{src, span, 0}; },
                                 [&](uint32_t, std::vector<uint8_t>& out) {
                                     std::vector<uint8_t> swapped(span);
@@ -619,7 +620,8 @@ bool CommandProcessor::GpuGeometry(uint32_t opcode, const uint32_t* data, uint32
         uint32_t begin, end; // bytes this draw reads (direct formats)
         const uint8_t* src;
     };
-    std::vector<Source> sources;
+    static thread_local std::vector<Source> sources; // kept for its memory
+    sources.clear();
     auto source_for = [&](uint32_t fc) -> Source* {
         for (auto& s : sources)
             if (s.fetch_constant == fc)
@@ -774,13 +776,18 @@ bool CommandProcessor::CpuGeometry(uint32_t opcode, const uint32_t* data, uint32
         LogOnce("Draw packet %02X with index source %u is not supported yet", opcode, source);
         return false;
     }
-    uint32_t index_offset = 0;
+    // Only the vertices from the first to the last the indices reach are read (first_vertex on; the
+    // indices are made relative to it): quads come from large shared buffers, a few vertices a draw.
+    uint32_t index_offset = 0, first_vertex = 0, vertex_count = 0;
     if (!indices.empty())
     {
-        const auto [lo, hi] = std::minmax_element(indices.begin(), indices.end());
-        index_offset = IndexOffset(*lo, *hi);
+        const auto [lo_it, hi_it] = std::minmax_element(indices.begin(), indices.end());
+        const uint32_t lo = *lo_it, hi = *hi_it;
+        index_offset = IndexOffset(lo, hi);
+        first_vertex = lo + index_offset;
+        vertex_count = hi - lo + 1;
         for (uint32_t& i : indices)
-            i += index_offset;
+            i -= lo;
     }
 
     // Vertex streams: one per vertex fetch constant the shader reads.
@@ -812,12 +819,13 @@ bool CommandProcessor::CpuGeometry(uint32_t opcode, const uint32_t* data, uint32
             Stream converted;
             converted.fetch_constant = ~0u; // never shared with a raw stream
             converted.stride = stride == 0 ? 0 : 16;
-            const uint32_t capacity = stride == 0 ? 1 : (size - offset - element_bytes) / stride + 1;
+            const uint32_t all = stride == 0 ? 1 : (size - offset - element_bytes) / stride + 1;
+            const uint32_t from = stride == 0 ? 0 : std::min(first_vertex, all), capacity = stride == 0 ? 1 : std::min(vertex_count, all - from);
             converted.data.resize(size_t(capacity) * 16);
             for (uint32_t v = 0; v < capacity; v++)
             {
                 float value[4];
-                if (!ConvertVertexElement(f, src + size_t(v) * stride + offset, d1 & 3, value))
+                if (!ConvertVertexElement(f, src + size_t(from + v) * stride + offset, d1 & 3, value))
                 {
                     LogOnce("Vertex format %u could not be converted", f.format);
                     return false;
@@ -834,7 +842,9 @@ bool CommandProcessor::CpuGeometry(uint32_t opcode, const uint32_t* data, uint32
             Stream s;
             s.fetch_constant = f.fetchConstant;
             s.stride = f.stride * 4;
-            if (!ReadVertexBuffer(f.fetchConstant, s.data))
+            // (An element may start beyond its vertex: offsets are 8 bits of dwords, elements up to 16 bytes.)
+            const uint64_t begin = uint64_t(first_vertex) * s.stride;
+            if (!ReadVertexBuffer(f.fetchConstant, s.data, begin, begin + uint64_t(vertex_count) * s.stride + 255 * 4 + 16))
                 return false;
             streams.push_back(std::move(s));
             it = streams.end() - 1;
@@ -1001,7 +1011,8 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
 
     // Geometry: fans, quads and rectangle lists are rebuilt on the CPU; everything else draws
     // straight from cached GPU copies of the guest's vertex and index buffers.
-    Geometry g;
+    Geometry& g = m_geometry; // kept between draws for its lists' memory
+    g.Clear();
     const bool cpu_path = prim == 0x05 || prim == 0x08 || prim == 0x0D;
     if (!(cpu_path ? CpuGeometry(opcode, data, count, initiator, vs, g) : GpuGeometry(opcode, data, count, initiator, vs, g)))
     {
@@ -1290,9 +1301,13 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         RtReflectionsBound(RW, RH))
         shared[69] |= 4; // SPEC_CONSTANT_RT_REFLECTIONS
 
-    uint32_t vs_constants[1024], ps_constants[1024];
-    Video::ReadRegisters(ALU_CONSTANTS_VS, 1024, vs_constants);
-    Video::ReadRegisters(ALU_CONSTANTS_PS, 1024, ps_constants);
+    for (uint32_t s = 0; s < 2; s++)
+        if (const uint32_t version = Video::ShaderConstantsVersion(s); version != m_constants_version[s])
+        {
+            Video::ReadRegisters(s == 0 ? ALU_CONSTANTS_VS : ALU_CONSTANTS_PS, 1024, m_constants[s]);
+            m_constants_version[s] = version;
+        }
+    const uint32_t (&vs_constants)[1024] = m_constants[0], (&ps_constants)[1024] = m_constants[1];
     // Per-object motion: this scene draw's previous-frame constants, or its own when it has
     // none (and then the flag says to use the camera's motion).
     const uint32_t* previous_constants = motion ? NoteObjectDraw(g, vs_constants) : nullptr;
@@ -2023,17 +2038,17 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         }
         const size_t bytes = size_t(slice_stride) * (slices - 1) + extent;
         const uint64_t sampled = SampledHash(src, bytes);
-        if (gt.uploaded && !gt.dynamic && sampled == gt.sampled && m_frames < gt.full_frame + kFullCheckFrames)
+        if (gt.uploaded && !gt.dynamic && sampled == gt.sampled && m_check_clock < gt.full_frame + kFullCheckFrames)
             return bound();
         const uint64_t hash = GuestHash(src, bytes);
-        gt.full_frame = m_frames;
+        gt.full_frame = m_check_clock;
         gt.sampled = sampled;
         if (gt.uploaded && hash == gt.hash)
             return bound();
         if (!gt.uploaded)
         {
             const uint64_t spread = (base >> 12) % kFullCheckFrames; // spread the full checks over frames
-            gt.full_frame = m_frames >= spread ? m_frames - spread : 0;
+            gt.full_frame = m_check_clock >= spread ? m_check_clock - spread : 0;
         }
         gt.dynamic |= gt.uploaded;
         gt.hash = hash;

@@ -71,6 +71,10 @@ namespace Video
     // Registers first..first+count-1 into out (0 past the register file), in one pass.
     void ReadRegisters(uint32_t first, uint32_t count, uint32_t* out);
     void WriteRegister(uint32_t index, uint32_t value);
+    // Consecutive registers (0x2000 and above: no write there has a side effect).
+    void WriteRegisters(uint32_t first, uint32_t count, const uint32_t* values);
+    // Raised by every write to the vertex (0) or pixel (1) shader's float constants. GPU thread only.
+    uint32_t ShaderConstantsVersion(uint32_t pixel);
 
     // Rendering side of the command processor. The kernel's packet loop executes the packets
     // with CPU-visible effects itself (indirect buffers, register and memory writes, fences,

@@ -199,7 +199,8 @@ private:
     // Bilinear copy of source_rect of source into target_rect of target (a render target).
     void Stretch(Rhi::Texture& target, const Rhi::Rect& target_rect, Rhi::Texture& source, const Rhi::Rect& source_rect,
                  bool alpha_only = false);
-    bool ReadVertexBuffer(uint32_t fetch_constant, std::vector<uint8_t>& out);
+    // Bytes [begin, end) of a vertex buffer (as far as the buffer goes), endian-swapped.
+    bool ReadVertexBuffer(uint32_t fetch_constant, std::vector<uint8_t>& out, uint64_t begin = 0, uint64_t end = ~0ull);
     // Bindless index of the texture; kind: 0 2D, 1 3D, 2 cube (its slot group in the shared
     // constants: s{n}_Texture2D/3D/CubeDescriptorIndex).
     uint32_t BindTexture(uint32_t fetch_constant, uint32_t& sampler, uint32_t& kind);
@@ -244,7 +245,26 @@ private:
         std::vector<std::vector<uint8_t>> cpu_streams;
         std::vector<uint32_t> cpu_strides;
         std::vector<uint32_t> cpu_indices;
+        // As a new one, but with the lists' memory kept.
+        void Clear()
+        {
+            auto elements = std::move(desc.elements);
+            elements.clear();
+            desc = {};
+            desc.elements = std::move(elements);
+            gpu = indexed = gpu_index32 = false;
+            count = base_vertex = 0;
+            gpu_index = nullptr;
+            gpu_streams.clear();
+            cpu_streams.clear();
+            cpu_strides.clear();
+            cpu_indices.clear();
+        }
     };
+    Geometry m_geometry; // RenderDraw's
+    // The shaders' float constants as RenderDraw last read them (Video::ShaderConstantsVersion).
+    alignas(64) uint32_t m_constants[2][1024]{};
+    uint32_t m_constants_version[2]{};
     uint32_t IndexOffset(uint32_t min_index, uint32_t max_index);
     bool CpuGeometry(uint32_t opcode, const uint32_t* data, uint32_t count, uint32_t initiator, const CompiledShader& vs, Geometry& g);
     bool GpuGeometry(uint32_t opcode, const uint32_t* data, uint32_t count, uint32_t initiator, const CompiledShader& vs, Geometry& g);
@@ -267,7 +287,8 @@ private:
     // seen to change gets a sampled hash (SampledHash: 64 spread runs of 64 bytes) each frame
     // and its full hash every kFullCheckFrames frames (staggered by address); once it changes
     // it is dynamic and fully hashed every frame. A change the samples miss shows at most
-    // kFullCheckFrames late.
+    // kFullCheckFrames late. Those frames are counted by m_check_clock, 60 a second at most, so that
+    // an unlocked frame rate does not check more often.
     static constexpr uint64_t kFullCheckFrames = 30;
     static constexpr uint32_t kWritebackMaxSize = 512;   // resolves up to 512x512 are written to guest memory
     static constexpr size_t kWritebackMaxPending = 8;     // reads in flight
@@ -366,6 +387,8 @@ private:
     uint64_t m_no_exec_draws = 0;
     FrameStats m_frame, m_last_logged;
     uint64_t m_frames = 0;
+    uint64_t m_check_clock = 0; // kFullCheckFrames
+    std::chrono::steady_clock::time_point m_check_time{};
     uint32_t m_summaries = 0;
 
     std::unique_ptr<Rhi::Texture> m_rt;                                   // logical eDRAM colour target
