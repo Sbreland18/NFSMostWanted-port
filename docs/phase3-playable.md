@@ -37,3 +37,16 @@ main menu label, and a Custom Race ran with that file and five unmodified copies
 was not tried, nor were the track streaming files.
 
 **Controls:** the loading screen's own Controls page matches the owner's list.
+
+**Menus (2026-12-23, second pass):** the rest of Options (EA Trax, Credits), the pause menu (the race clock stops, Start
+resumes), Resume Career, Alias Manager's Create up to the name screen, and the first Challenge Series event with its
+tutorial movie: 0 stubs. Reset car (Back) put the car back on the road, stopped. Left: career free roam and its D-pad
+actions, which need a later save.
+
+**Xbox Live entry** (`patches/nfsmw/live_menu_entry.cpp`, graphics.ini `HideLiveMenuEntries`, on): `sub_82237900` builds the
+main menu and adds each entry with `sub_822E00B8`; the hook destroys the Xbox Live one instead. Verified: the other six
+close up, coming back from Options still selects Options, and `off` shows the entry again.
+
+**Split Screen with the keyboard and one controller** (bindings.ini `KeyboardSeparate`, off): gamepad n becomes user n + 1.
+Verified with `--virtual-pad` (a gamepad of SDL's own) and `--host-key`: the gamepad joined as player 2 and the W key drove
+only player 1's car. A real controller was not tried.

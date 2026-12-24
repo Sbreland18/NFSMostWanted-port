@@ -47,6 +47,10 @@ struct Bindings
     // while a menu is up the cursor is free, the row under it is selected, a left click is A,
     // right click B and the wheel Up / Down.
     bool menu_mouse = true;
+    // KeyboardSeparate (off, the default): the keyboard and the first gamepad are both player 1.
+    // On: the keyboard is player 1 alone and every gamepad moves up one, so that Split Screen can
+    // be played with the keyboard and one gamepad.
+    bool keyboard_separate = false;
     // Sprint (LB, Left Shift; SprintMode = hold, the default, or toggle): the game sprints
     // while LB is held. Toggle: a press keeps it held while the player moves (Kernel::
     // SetSprintToggle, kernel_input.cpp).

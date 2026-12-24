@@ -111,12 +111,13 @@ namespace
             }
             if (_stricmp(name.c_str(), "GyroAim") == 0 || _stricmp(name.c_str(), "AdaptiveTriggers") == 0 ||
                 _stricmp(name.c_str(), "InvertY") == 0 || _stricmp(name.c_str(), "MenuMouse") == 0 ||
-                _stricmp(name.c_str(), "MouseShift") == 0)
+                _stricmp(name.c_str(), "MouseShift") == 0 || _stricmp(name.c_str(), "KeyboardSeparate") == 0)
             {
                 bool& flag = _stricmp(name.c_str(), "GyroAim") == 0            ? b.gyro_aim
                              : _stricmp(name.c_str(), "AdaptiveTriggers") == 0 ? b.adaptive_triggers
                              : _stricmp(name.c_str(), "MenuMouse") == 0        ? b.menu_mouse
                              : _stricmp(name.c_str(), "MouseShift") == 0       ? b.mouse_shift
+                             : _stricmp(name.c_str(), "KeyboardSeparate") == 0 ? b.keyboard_separate
                                                                                : b.invert_y;
                 if (_stricmp(value.c_str(), "on") == 0 || _stricmp(value.c_str(), "true") == 0 || value == "1")
                     flag = true;
