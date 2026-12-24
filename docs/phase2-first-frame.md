@@ -68,9 +68,10 @@ steps left over; driving is unchanged. Checked on the career opening (RTX 5090, 
 
 * Before: the last crash was heard about 1.2 to 1.9 s before its picture, more when the frame rate was lower.
 * After: 0.07 s dropped in 47.8 s, 62 steps caught up, normal limits back when the race starts.
-* The crash is still heard roughly 0.8 s before the explosion is seen. The soundtrack is 48 kHz by its header, and the
-  scene's slow motion follows a curve in its own data, so this may be how the scene was made. It was not compared with a
-  console.
+* The last crash is heard as it is seen: its onset is at 99.7 to 99.8 s in the log, the cars touch between the captures at
+  99.60 and 99.83 s. An earlier version of this page said the sound came about 0.8 s early. That was a measuring mistake:
+  the capture labels are the time asked for, on a clock that starts later than the log. Each capture now logs when it was
+  really taken ("Capture ...: taken at window time"); use the log time of that line.
 
 **Hitches at camera cuts** (`CreatePooledBuffer`, D3D12): each cached guest vertex or index buffer was a committed
 resource, 0.16 ms to make and 0.08 ms to release. A cut makes up to about 2,200 and the cleanup every 60 frames drops up to
