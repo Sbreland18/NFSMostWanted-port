@@ -101,6 +101,7 @@ namespace Rhi
         uint32_t width = 1, height = 1;
         TextureKind kind = TextureKind::Texture2D;
         uint32_t depth = 1; // Texture3D: depth slices (Cube: always 6 faces)
+        uint32_t mips = 1;  // levels, each half the size of the one before (not Texture3D or render targets)
         Format format = Format::R8G8B8A8_UNORM;
         bool render_target = false;
         bool depth_stencil = false; // format D32_FLOAT_S8
@@ -134,6 +135,8 @@ namespace Rhi
     {
         Filter min = Filter::Linear, mag = Filter::Linear, mip = Filter::Point;
         AddressMode u = AddressMode::Clamp, v = AddressMode::Clamp, w = AddressMode::Clamp;
+        uint8_t anisotropy = 1; // above 1: anisotropic filtering with as many taps at most (min and mag Linear)
+        float mip_bias = 0.0f;
         bool operator==(const SamplerDesc&) const = default;
     };
 
@@ -654,8 +657,8 @@ namespace Rhi
         // shaders receive in the shared constants; index 0 is a black texture and a
         // point-clamp sampler. Textures must outlive the frames that use them.
         virtual std::unique_ptr<Texture> CreateTexture(const TextureDesc& desc) = 0;
-        // Replace one slice (a 3D texture's depth slice or a cube face, 0 for 2D textures).
-        virtual void UploadTexture(Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice = 0) = 0;
+        // Replace one slice (a 3D texture's depth slice or a cube face, 0 for 2D textures) of one mip level.
+        virtual void UploadTexture(Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice = 0, uint32_t mip = 0) = 0;
         // Bindless index of a view of the texture (for a depth-stencil texture: its depth plane,
         // as red).
         virtual uint32_t TextureIndex(Texture& texture, const Swizzle& swizzle) = 0;

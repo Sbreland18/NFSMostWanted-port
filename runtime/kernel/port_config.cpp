@@ -62,6 +62,9 @@ AspectRatio = auto
 # The width follows from AspectRatio. Applied at the next start.
 RenderResolution = auto
 
+# Anisotropic filtering, which keeps the road sharp far ahead: 4x, 8x, 16x, or game (the console's).
+TextureFiltering = 16x
+
 # HDR10 output when Windows HDR is on for the game's display (off: always SDR). The game's
 # picture is SDR; PaperWhite sets how bright its white is (nits; auto = Windows' "SDR content
 # brightness", so the game matches the desktop), and PeakBrightness how far the brightest
@@ -395,6 +398,13 @@ Preset = custom
                         c.resolution = 0;
                     else if (ok = end != value.c_str() && *end == '\0' && v >= 720 && v <= 4320; ok)
                         c.resolution = unsigned(v);
+                }
+                else if (Is(name, "TextureFiltering"))
+                {
+                    const std::string v = Lower(value);
+                    ok = v == "game" || v == "4x" || v == "8x" || v == "16x";
+                    if (ok)
+                        c.anisotropy = v == "game" ? 1u : unsigned(atoi(v.c_str()));
                 }
                 else if (Is(name, "Borderless"))
                     ok = ParseBool(value, c.borderless);

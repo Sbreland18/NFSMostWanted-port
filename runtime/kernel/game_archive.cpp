@@ -1,120 +1,64 @@
 #include "game_archive.h"
-#include "log.h"
-#include "lzx_decoder.h"
 
-#include <zlib.h>
+#include "vfs.h"
 
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 
-namespace GameArchive
+namespace
 {
-    namespace
+    constexpr size_t kEntryBytes = 24;
+    constexpr uint64_t kSector = 2048;
+    constexpr uint32_t kMaxBytes = 256u << 20; // above any file of the title's
+
+    uint32_t Le32(const uint8_t* p)
     {
-        uint32_t Be32(const uint8_t* p)
-        {
-            return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
-        }
-
-        uint64_t Be64(const uint8_t* p)
-        {
-            return (uint64_t(Be32(p)) << 32) | Be32(p + 4);
-        }
-
-        bool ReadAt(std::ifstream& in, uint64_t offset, size_t size, std::vector<uint8_t>& out)
-        {
-            out.resize(size);
-            in.seekg(std::streamoff(offset));
-            in.read(reinterpret_cast<char*>(out.data()), std::streamsize(size));
-            return bool(in);
-        }
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
     }
 
-    bool List(const std::filesystem::path& archive, std::vector<Entry>& out)
+    uint32_t PathHash(const std::string& path)
     {
-        out.clear();
-        std::ifstream in(archive, std::ios::binary);
-        std::vector<uint8_t> head;
-        if (!in || !ReadAt(in, 0, 48, head) || Be32(head.data()) != 0x5241544C /* RATL */ || Be32(head.data() + 4) != 3)
-        {
-            LOG_KERNEL(WARN, "Archive %s: not readable or not an archive", archive.string().c_str());
+        uint32_t hash = 0xFFFFFFFF;
+        for (const char c : path)
+            hash = hash * 33 + uint8_t(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c == '/' ? '\\' : c);
+        return hash;
+    }
+
+    bool ReadLoose(const std::string& path, std::vector<uint8_t>& out)
+    {
+        std::filesystem::path file;
+        std::error_code ec;
+        if (!Vfs::Resolve("d:\\" + path, file) || !std::filesystem::is_regular_file(file, ec))
             return false;
-        }
-        const uint32_t string_size = Be32(head.data() + 8), folders = Be32(head.data() + 12), files = Be32(head.data() + 16);
-        std::vector<uint8_t> strings, file_table, folder_table;
-        if (string_size > (64u << 20) || folders > (1u << 20) || files > (1u << 20) || !ReadAt(in, 48, string_size, strings) ||
-            !ReadAt(in, 48 + uint64_t(string_size), size_t(files) * 32, file_table) ||
-            !ReadAt(in, 48 + uint64_t(string_size) + uint64_t(files) * 32, size_t(folders) * 16, folder_table))
-        {
-            LOG_KERNEL(WARN, "Archive %s: tables could not be read", archive.string().c_str());
-            return false;
-        }
-        auto name = [&](uint32_t offset) -> std::string {
-            if (offset >= strings.size())
-                return {};
-            size_t end = offset;
-            while (end < strings.size() && strings[end] != 0)
-                end++;
-            return std::string(reinterpret_cast<const char*>(strings.data()) + offset, end - offset);
-        };
-        uint32_t index = 0;
-        for (uint32_t f = 0; f < folders; f++)
-        {
-            const uint8_t* fo = folder_table.data() + size_t(f) * 16;
-            const std::string folder = name(Be32(fo));
-            const uint32_t count = Be32(fo + 12);
-            if (count > files - index)
-            {
-                LOG_KERNEL(WARN, "Archive %s: folder %u lists more files than the archive has", archive.string().c_str(), f);
-                return false;
-            }
-            for (uint32_t i = 0; i < count; i++, index++)
-            {
-                const uint8_t* fi = file_table.data() + size_t(index) * 32;
-                Entry e;
-                e.path = (folder.empty() ? "" : folder + "\\") + name(Be32(fi));
-                e.offset = Be64(fi + 4);
-                e.stored = Be64(fi + 12);
-                e.size = Be64(fi + 20);
-                e.compression = Be32(fi + 28);
-                e.compressed = e.compression != 0;
-                out.push_back(std::move(e));
-            }
-        }
+        std::ifstream in(file, std::ios::binary);
+        out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return in.good() || in.eof();
+    }
+}
+
+bool GameArchive::Read(const std::string& path, std::vector<uint8_t>& out)
+{
+    if (ReadLoose(path, out))
         return true;
-    }
-
-    bool Read(const std::filesystem::path& archive, const Entry& entry, std::vector<uint8_t>& out)
+    std::vector<uint8_t> index;
+    if (!ReadLoose("NFS\\ZDIR.BIN", index))
+        return false;
+    const uint32_t hash = PathHash(path);
+    for (size_t at = 0; at + kEntryBytes <= index.size(); at += kEntryBytes)
     {
-        std::ifstream in(archive, std::ios::binary);
-        std::vector<uint8_t> stored;
-        if (entry.stored > (1ull << 30) || entry.size > (1ull << 30) || !in || !ReadAt(in, entry.offset, size_t(entry.stored), stored))
-        {
-            LOG_KERNEL(WARN, "Archive %s: %s could not be read", archive.string().c_str(), entry.path.c_str());
+        const uint8_t* e = index.data() + at;
+        if (Le32(e) != hash)
+            continue;
+        std::filesystem::path file;
+        const uint32_t size = Le32(e + 0x10);
+        if (size > kMaxBytes || !Vfs::Resolve("d:\\NFS\\ZZDATA" + std::to_string(Le32(e + 4)) + ".BIN", file))
             return false;
-        }
-        if (!entry.compressed)
-        {
-            out = std::move(stored);
-            return out.size() == entry.size;
-        }
-        if (entry.compression == 9)
-        {
-            std::string error;
-            if (!Lzx::DecompressMember(stored.data(), stored.size(), entry.size, out, error))
-            {
-                LOG_KERNEL(WARN, "Archive %s: %s could not be decompressed (LZX: %s)", archive.string().c_str(),
-                           entry.path.c_str(), error.c_str());
-                return false;
-            }
-            return true;
-        }
-        out.resize(size_t(entry.size));
-        uLongf size = uLongf(out.size());
-        if (uncompress(out.data(), &size, stored.data(), uLong(stored.size())) != Z_OK || size != entry.size)
-        {
-            LOG_KERNEL(WARN, "Archive %s: %s could not be inflated", archive.string().c_str(), entry.path.c_str());
-            return false;
-        }
-        return true;
+        std::ifstream in(file, std::ios::binary);
+        in.seekg(std::streamoff(Le32(e + 8) * kSector));
+        out.resize(size);
+        in.read(reinterpret_cast<char*>(out.data()), std::streamsize(size));
+        return in.good() && uint32_t(in.gcount()) == size;
     }
+    return false;
 }

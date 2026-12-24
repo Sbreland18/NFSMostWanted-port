@@ -3472,7 +3472,7 @@ namespace
             rd.Width = desc.width;
             rd.Height = desc.height;
             rd.DepthOrArraySize = UINT16(desc.kind == Rhi::TextureKind::Cube ? 6 : desc.kind == Rhi::TextureKind::Texture3D ? desc.depth : 1);
-            rd.MipLevels = 1;
+            rd.MipLevels = UINT16(desc.mips);
             rd.Format = ToDxgi(desc.format);
             rd.SampleDesc.Count = 1;
             rd.Flags = desc.render_target ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
@@ -3535,7 +3535,7 @@ namespace
             return t;
         }
 
-        void UploadTexture(Rhi::Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice) override
+        void UploadTexture(Rhi::Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice, uint32_t mip) override
         {
             Census("upload");
             auto& t = static_cast<D3D12Texture&>(texture);
@@ -3547,12 +3547,13 @@ namespace
             D3D12_RESOURCE_DESC rd = t.resource->GetDesc();
             if (volume)
                 rd.DepthOrArraySize = 1;
-            else if (slice >= rd.DepthOrArraySize)
+            else if (slice >= rd.DepthOrArraySize || mip >= rd.MipLevels)
                 return;
             D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
             UINT rows = 0;
             UINT64 row_bytes = 0, total = 0;
-            m_device->GetCopyableFootprints(&rd, 0, 1, 0, &footprint, &rows, &row_bytes, &total);
+            const UINT subresource = volume ? 0 : slice * rd.MipLevels + mip;
+            m_device->GetCopyableFootprints(&rd, subresource, 1, 0, &footprint, &rows, &row_bytes, &total);
             Upload u;
             if (!Allocate(total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, u))
                 return;
@@ -3564,7 +3565,7 @@ namespace
             D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
             dst.pResource = t.resource.Get();
             dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.SubresourceIndex = volume ? 0 : slice;
+            dst.SubresourceIndex = subresource;
             src.pResource = u.resource;
             src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
             src.PlacedFootprint = footprint;
@@ -3593,7 +3594,7 @@ namespace
             {
             case Rhi::TextureKind::Texture2D:
                 vd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                vd.Texture2D.MipLevels = 1;
+                vd.Texture2D.MipLevels = UINT(-1);
                 break;
             case Rhi::TextureKind::Texture3D:
                 vd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
@@ -3601,7 +3602,7 @@ namespace
                 break;
             case Rhi::TextureKind::Cube:
                 vd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-                vd.TextureCube.MipLevels = 1;
+                vd.TextureCube.MipLevels = UINT(-1);
                 break;
             }
             m_device->CreateShaderResourceView(t.resource.Get(), &vd, CpuHandle(m_srv_heap.Get(), m_srv_size, index));
@@ -3627,7 +3628,10 @@ namespace
             sd.AddressV = ToD3D(desc.v);
             sd.AddressW = ToD3D(desc.w);
             sd.MaxLOD = D3D12_FLOAT32_MAX;
-            sd.MaxAnisotropy = 1;
+            sd.MipLODBias = desc.mip_bias;
+            sd.MaxAnisotropy = desc.anisotropy;
+            if (desc.anisotropy > 1)
+                sd.Filter = D3D12_FILTER_ANISOTROPIC;
             m_device->CreateSampler(&sd, CpuHandle(m_sampler_heap.Get(), m_sampler_size, index));
             m_samplers.emplace_back(desc, index);
             return index;
@@ -4145,7 +4149,7 @@ namespace
                 return;
             // The same constants as the last draw's stay bound (many draws change one of the two sets).
             const uint32_t slot = uint32_t(block);
-            const bool kept = block != Rhi::ConstantBlock::Previous && slot < std::size(m_kept_constants) && size <= sizeof(m_kept_constants[0]);
+            const bool kept = slot < std::size(m_kept_constants) && size <= sizeof(m_kept_constants[0]);
             if (kept && m_bound.constant_bytes[slot] == size && memcmp(m_kept_constants[slot], data, size) == 0)
                 return;
             if (!Allocate(size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, u))
@@ -4736,7 +4740,7 @@ namespace
             if (m_black == nullptr)
                 return false;
             const uint32_t black = 0xFF000000;
-            UploadTexture(*m_black, &black, 4, 0);
+            UploadTexture(*m_black, &black, 4, 0, 0);
             Rhi::SamplerDesc point;
             point.min = point.mag = Rhi::Filter::Point;
             if (TextureIndex(*m_black, Rhi::Swizzle{}) != 0 || SamplerIndex(point) != 0)

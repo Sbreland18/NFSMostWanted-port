@@ -46,6 +46,7 @@
 #include "guest_memory.h"
 #include "log.h"
 #include "port_config.h"
+#include "scene_camera.h"
 
 #include <ppc_context.h>
 
@@ -139,8 +140,11 @@ PPC_FUNC(sub_8243EAC0)
     const uint32_t view = GuestMemory::Read32(ctx.r4.u32 + 4), camera = GuestMemory::Read32(ctx.r4.u32 + 64);
     if (camera != 0 && (view == 1 || view == 2 || view == 4 || view == 5 || view == 17))
         t_projection = ctx.r3.u32 + 64;
+    const uint32_t matrices = ctx.r3.u32;
     __imp__sub_8243EAC0(ctx, base);
     t_projection = 0;
+    if (camera != 0)
+        NoteSceneCamera(matrices, view);
 }
 
 PPC_FUNC_IMPL(__imp__sub_8263CE30);

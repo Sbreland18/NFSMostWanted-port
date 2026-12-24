@@ -10,16 +10,6 @@ set(NFSMW_XEX_FILE "${NFSMW_DATA_DIR}/${NFSMW_XEX_STEM}_unpacked.xex")
 if(NOT NFSMW_SHARED_DONE)
 add_subdirectory(thirdparty/ffmpeg_build)
 
-# zlib (submodule runtime/thirdparty/zlib, release v1.4): inflate only, for reading the
-# title's archives on the host (kernel/game_archive.h). Built from its sources here rather than
-# with its own CMake project, which edits zconf.h in the source tree.
-set(ZLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/zlib")
-add_library(NFSMWZlib STATIC
-    "${ZLIB_DIR}/adler32.c" "${ZLIB_DIR}/crc32.c" "${ZLIB_DIR}/inffast.c" "${ZLIB_DIR}/inflate.c"
-    "${ZLIB_DIR}/inftrees.c" "${ZLIB_DIR}/uncompr.c" "${ZLIB_DIR}/zutil.c")
-target_include_directories(NFSMWZlib SYSTEM PUBLIC "${ZLIB_DIR}")
-target_compile_options(NFSMWZlib PRIVATE -w) # third-party code: its warnings are not ours
-
 endif() # NOT NFSMW_SHARED_DONE
 # Import table (NFSMW_IMPORT_FUNC / _IMPL / _VAR lines): generated per title from that title's own
 # default_unpacked.xex by tools/gen_import_stubs.py, so it always matches the xex being built and
@@ -79,7 +69,6 @@ add_library(${NFSMW_T}Kernel STATIC
     kernel/game_pause.cpp
     kernel/photo_mode.cpp
     kernel/game_archive.cpp
-    kernel/lzx_decoder.cpp
     audio/xma_codec.cpp
     audio/asf_reader.cpp
     audio/wma_stream.cpp
@@ -100,7 +89,7 @@ target_compile_definitions(${NFSMW_T}Kernel PRIVATE NFSMW_IMPORT_TABLE="${NFSMW_
 target_compile_definitions(${NFSMW_T}Kernel PUBLIC NFSMW_GAME_ID="${NFSMW_GAME}" NFSMW_GAME_TITLE="${NFSMW_GAME_TITLE}"
                                                  NFSMW_DISC_ID="${NFSMW_DISC}" NFSMW_LAUNCH_MAP="${NFSMW_LAUNCH_MAP}")
 target_include_directories(${NFSMW_T}Kernel PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/audio")
-target_link_libraries(${NFSMW_T}Kernel PUBLIC ${NFSMW_RECOMP_LIBRARY} PRIVATE NFSMWFFmpeg NFSMWZlib)
+target_link_libraries(${NFSMW_T}Kernel PUBLIC ${NFSMW_RECOMP_LIBRARY} PRIVATE NFSMWFFmpeg)
 if(MSVC) # clang-cl
     # ppc_context.h uses AVX intrinsics through simde; match the recomp library's flags.
     target_compile_options(${NFSMW_T}Kernel PUBLIC /arch:AVX)
@@ -615,8 +604,7 @@ endif()
 target_compile_definitions(${NFSMW_T}Gpu PRIVATE NFSMW_WINDOW_ICON_INC="window_icon_${NFSMW_ICON_NAME}.inc")
 target_include_directories(${NFSMW_T}Gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/gpu")
 target_include_directories(${NFSMW_T}Gpu SYSTEM PRIVATE "${XENOS_RECOMP_DIR}/thirdparty/xxHash")
-target_link_libraries(${NFSMW_T}Gpu PUBLIC ${NFSMW_T}Kernel NFSMWXenosRecomp ${NFSMW_T}GpuCaps SDL3::SDL3-static PRIVATE ${NFSMW_T}GpuVulkan NFSMWImGui
-    NFSMWZlib)
+target_link_libraries(${NFSMW_T}Gpu PUBLIC ${NFSMW_T}Kernel NFSMWXenosRecomp ${NFSMW_T}GpuCaps SDL3::SDL3-static PRIVATE ${NFSMW_T}GpuVulkan NFSMWImGui)
 if(NFSMW_RHI_D3D12)
     target_link_libraries(${NFSMW_T}Gpu PRIVATE ${NFSMW_T}GpuD3D12)
     target_compile_definitions(${NFSMW_T}Gpu PRIVATE NFSMW_RHI_D3D12=1)
@@ -876,9 +864,9 @@ if(NFSMW_HAS_NTC AND NFSMW_NTC_CUDA)
     add_custom_command(TARGET ntc_pack POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${NTC_BINARY_DIR}/bin/libntc.dll" "$<TARGET_FILE_DIR:ntc_pack>")
 endif()
-# PlayStation button prompts (gpu/button_glyphs.h): PNG and package reading, the drawn symbols.
+# PlayStation button prompts (gpu/button_glyphs.h): the drawn symbols.
 add_executable(ButtonGlyphsTest gpu/button_glyphs_test.cpp)
-target_link_libraries(ButtonGlyphsTest PRIVATE ${NFSMW_T}Gpu NFSMWZlib)
+target_link_libraries(ButtonGlyphsTest PRIVATE ${NFSMW_T}Gpu)
 target_include_directories(ButtonGlyphsTest SYSTEM PRIVATE "${XENOS_RECOMP_DIR}/thirdparty/xxHash")
 add_test(NAME button_glyphs COMMAND ButtonGlyphsTest)
 # Graphics presets (gpu/graphics_preset.h): detection and the settings of each level.
@@ -1008,28 +996,9 @@ if(NOT TARGET AsfAudioLevels)
     endif()
 endif()
 
-# arch_extract (tools/arch_extract.cpp): lists, extracts and verifies the title's .Arch02 members
-# (read-only; extract into build\, never into the repository).
-add_executable(ArchExtract tools/arch_extract.cpp kernel/game_archive.cpp kernel/lzx_decoder.cpp kernel/log.cpp)
-target_include_directories(ArchExtract PRIVATE kernel)
-target_link_libraries(ArchExtract PRIVATE NFSMWZlib)
-if(NOT WIN32)
-    target_compile_options(ArchExtract PRIVATE "${NFSMW_HOST_COMPAT}")
-endif()
-
-# The type-9 (XMemCompress LZX) decoder and the archive reader (kernel/lzx_decoder.h,
-# kernel/game_archive.h), on streams and an archive the test writes itself (no game data).
-add_executable(LzxDecoderTest kernel/lzx_decoder_test.cpp kernel/game_archive.cpp kernel/lzx_decoder.cpp kernel/log.cpp)
-target_include_directories(LzxDecoderTest PRIVATE kernel)
-target_link_libraries(LzxDecoderTest PRIVATE NFSMWZlib)
-if(NOT WIN32)
-    target_compile_options(LzxDecoderTest PRIVATE "${NFSMW_HOST_COMPAT}")
-endif()
-add_test(NAME lzx_decoder COMMAND LzxDecoderTest)
-
 # /mods/ loose files (kernel/vfs.h): <mods>\<archive path> wins over the disc; a made-up disc
 # and mods folder in a temporary directory (no game data needed).
-add_executable(VfsModsTest kernel/vfs_mods_test.cpp kernel/vfs.cpp kernel/log.cpp)
+add_executable(VfsModsTest kernel/vfs_mods_test.cpp kernel/game_archive.cpp kernel/vfs.cpp kernel/log.cpp)
 target_compile_definitions(VfsModsTest PRIVATE NFSMW_DISC_ID="host") # vfs.cpp names the default save folder by disc
 target_include_directories(VfsModsTest PRIVATE kernel)
 if(NOT WIN32)

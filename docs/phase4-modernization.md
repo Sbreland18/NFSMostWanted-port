@@ -1,4 +1,4 @@
-# Phase 4: PC features (in progress)
+# Phase 4: PC features
 
 Dev PC, RTX 5090, D3D12, 1280x720, scripted presses, scratch folders.
 
@@ -133,3 +133,60 @@ quoted there). The title has no letterbox bars in its opening cutscene, so that 
 * Camera shake (`sub_823B6718`): in a crash the camera's matrix changes with the switch on and stays the same with it off.
 
 `--trace-draws` now lists eight textures and the pixel shader's first 16 constants.
+
+## Upscalers, frame generation, low latency
+
+What it does: `Upscaler` (DLSS, FSR, XeSS), `UpscalerMode`, `DynamicResolution`, `FrameGeneration` and `LowLatency` (Graphics
+page) work with this title's scene. All are off by default apart from what the preset chooses.
+
+How:
+
+* Camera (`patches/nfsmw/scene_camera.cpp`, called from the hook on `sub_8243EAC0` in `widescreen.cpp`, instructions quoted
+  there): view 1 is the player's. Its matrices go to the renderer for the frame being built.
+* Where the scene ends (`command_processor_draw.cpp`): the title draws the scene in three bands and resolves each band's depth
+  before its colour. The scene is complete at the last colour resolve. The HUD is drawn after the post effects, never in a band.
+  Only draws whose viewport is exactly the screen's size are scene draws, which keeps the 1600x1600 shadow map out.
+* Motion of cars: each draw's matrix is compared with the one of the same mesh in the last frame. A mesh drawn many times (rails,
+  trees) is matched by position, so scenery that stands still gets the camera's motion only.
+
+Verified in the same Custom Race at 3440x1440 (RTX 5090, D3D12): `--scene-view reprojection`, `objects` (only cars marked) and
+`masks` (HUD and mirror frame, not the scene). DLSS, FSR and XeSS in Performance mode, DLSS also in Native and Quality: pictures
+right, "Upscaler: first upscaled frame" in the log. FSR Quality on Vulkan right as well. DLSS costs about 7% of the frame rate
+(87 to 94 fps against 93 to 100). DLSS Frame Generation 4x: 82 rendered, 328 displayed. Generated frames were looked at in pictures
+of the window (for FSR and XeSS with `--fg-generated-only`; `--capture-output` saves the rendered frame, not the generated one).
+Dynamic resolution at 7680x4320 with a 144 fps target: 5120x2880 down to 3840x2160 in steps. Reflex: On and On + Boost.
+
+With `--gpu-validation` (D3D12, DLSS Quality and Frame Generation 2x, a whole Custom Race) the only messages were ID 989 (an older
+feature query, right after DLSS starts), five times.
+
+Limits: FSR's generated frames show a faint ghost of the exhaust pipe on the road below the car. That part of the road is hidden
+in one frame and off the screen in the next; DLSS and XeSS get the same motion and do not show it. DLSS refuses pictures wider
+than 8192 (10320x4320 was tried): the scene is then drawn without it. The game is limited by the processor here, so lower modes
+add no speed on this PC. Anti-Lag 2 and XeLL need other GPUs.
+
+## Mip levels and texture filtering
+
+The title's textures have smaller copies for distance, which the port did not load: grass, road and mirror sparkled. They are
+now read (`CommandProcessor::BindTexture`): the levels at the fetch constant's mip address, sizes from the next power of two, the
+small ones packed in one tile. Checked by forcing levels 3 and 5 on the whole picture: every texture was a smaller copy of itself.
+
+`TextureFiltering` (Graphics page: Console, 4x, 8x, 16x; default 16x) adds anisotropic filtering, which keeps the road sharp far
+ahead. With an upscaler, textures are sampled sharper by log2(render / display size) - 1. A texture whose first levels are to be
+skipped is logged and not supported; none was seen.
+
+## Shaders prepared ahead of time
+
+The title's shaders are in 18 compiled effects, `fx\compiled\*.fx.o` in its archives (`sub_8244B6C0` loads them; format string at
+0x820904E8, table at 0x828FBCD8). `runtime/gpu/shader_prebuild.cpp` compiles them at the start, or with `--prebuild-shaders`:
+59 pixel and 42 vertex shaders, 346 variants, 0 failed, 0.5 s on 16 threads from an empty cache. A first race then compiled 41 more
+(vertex shaders the D3D library changes at run time, and shaders outside the effects); the longest stall was 99 ms, while loading.
+
+## Button prompts and colour filters
+
+`ButtonPrompts` (Controls page): PlayStation shows cross, circle, square, triangle, L1, R1, L2 and R2 in the line style of the
+title's prompts (`runtime/gpu/button_glyphs.cpp`, drawn there). The title's pictures are 32x32 DXT5 in `GLOBAL\GLOBALB.BUN`; their
+names there do not match what they show (B is TRIANGLE, LT is L1), so they were matched by looking at each. The French trigger
+pictures are covered. Seen in the main menu, race options and pause menu; square, bumpers and triggers only as drawings.
+
+`ColorFilter` (Effects page): protanopia, deuteranopia and tritanopia were looked at in the menu and a race. They change the HUD
+too. Tritanopia turns this title's yellowish picture strongly yellow.

@@ -9,11 +9,11 @@ namespace ObjectMotionShader
 {
     namespace
     {
-        constexpr char kPreviousBlock[] = R"HLSL(
-cbuffer PreviousVertexConstants : register(b3, space4)
+        constexpr char kMotionBlock[] = R"HLSL(
+cbuffer ObjectMotion : register(b3, space4)
 {
-    float4 g_PreviousConstants[256];
-    float4 g_MotionParams; // x: has previous constants, yz: viewport size (pixels), w: the scene camera's near plane (0: unknown)
+    float4 g_MotionParams; // x: 1 if g_ToPrevious is the draw's, yz: viewport size (pixels), w: the scene camera's near plane (0: unknown)
+    float4 g_ToPrevious[4]; // rows: the draw's clip space, this frame to the previous
 };
 )HLSL";
 
@@ -120,31 +120,27 @@ cbuffer PreviousVertexConstants : register(b3, space4)
                 error = "no oPos / oColor1 output";
                 return false;
             }
-            if (e.prefix.find("#define C(INDEX)") == std::string::npos)
+            const std::string epilogue = "XENOS_VS_EPILOGUE(oPos);";
+            const size_t at = e.body.find(epilogue);
+            if (at == std::string::npos || e.body.find(epilogue, at + 1) != std::string::npos)
             {
-                error = "no C(INDEX) constant macro";
+                error = "not exactly one XENOS_VS_EPILOGUE(oPos)";
                 return false;
             }
-            std::string current_args, previous_args, previous_locals;
+            e.body.insert(at, "g_GuestPosition = oPos; ");
+            std::string args;
             for (const auto& p : e.list)
-            {
-                current_args += (current_args.empty() ? "" : ", ") + p.name;
-                previous_args += (previous_args.empty() ? "" : ", ") + (p.out ? "previous_" + p.name : p.name);
-                if (p.out)
-                    previous_locals += "\t" + p.type + " previous_" + p.name + ";\n";
-            }
+                args += (args.empty() ? "" : ", ") + p.name;
             out = e.prefix;
-            out += "void xenosMainCurrent(" + e.params + ")\n{" + e.body + "\n";
-            out += kPreviousBlock;
-            // Both branches of XenosRecomp's output (D3D12 and SPIR-V) read the constants through C(INDEX).
-            out += "\n#undef C\n#define C(INDEX) select((INDEX) < 256, g_PreviousConstants[min(INDEX, 255)], 0.0)\n";
-            out += "void xenosMainPrevious(" + e.params + ")\n{" + e.body + "\n";
+            out += kMotionBlock;
+            out += "static float4 g_GuestPosition; // the clip position the title's code gave\n";
+            out += "void xenosVertex(" + e.params + ")\n{" + e.body + "\n";
             out += "#ifndef __spirv__\n[shader(\"vertex\")]\n#endif\n";
             out += "void main(" + e.params + ",\n\tout float4 oMotionCurrent : TEXCOORD16,\n\tout float4 oMotionPrevious : TEXCOORD17)\n{\n";
-            out += "\txenosMainCurrent(" + current_args + ");\n";
-            out += previous_locals;
-            out += "\txenosMainPrevious(" + previous_args + ");\n";
-            out += "\toMotionCurrent = oPos;\n\toMotionPrevious = previous_oPos;\n}\n";
+            out += "\txenosVertex(" + args + ");\n\toMotionCurrent = oPos;\n";
+            out += "\tfloat4 previous = float4(dot(g_ToPrevious[0], g_GuestPosition), dot(g_ToPrevious[1], g_GuestPosition),\n"
+                   "\t\tdot(g_ToPrevious[2], g_GuestPosition), dot(g_ToPrevious[3], g_GuestPosition));\n";
+            out += "\tXENOS_VS_EPILOGUE(previous);\n\toMotionPrevious = previous;\n}\n";
             return true;
         }
 
@@ -170,7 +166,7 @@ cbuffer PreviousVertexConstants : register(b3, space4)
             args += (args.empty() ? "" : ", ") + p.name;
         out = e.prefix;
         out += "void xenosPixel(" + e.params + ")\n{" + e.body + "\n";
-        out += kPreviousBlock;
+        out += kMotionBlock;
         out += "#ifndef __spirv__\n[shader(\"pixel\")]\n#endif\n";
         out += "void main(" + params + ",\n\tout float4 oMotion : SV_Target1)\n{\n";
         out += "\txenosPixel(" + args + ");\n";

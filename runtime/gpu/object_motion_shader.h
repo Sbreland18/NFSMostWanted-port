@@ -3,26 +3,27 @@
 // translated scene shaders that also give each pixel's motion. Host-side processing of
 // XenosRecomp's HLSL (CLAUDE.md §8); nothing in /recomp/ or the translation itself changes.
 //
-// Vertex shader: the translated main becomes a function that runs twice, once with this
-// frame's constants (b0) and once with the draw's previous-frame constants
-// (g_PreviousConstants, b3 space4, Rhi::ConstantBlock::Previous). Both clip positions, after
-// the viewport / jitter epilogue, go to two extra interpolants (TEXCOORD16, TEXCOORD17). Both
-// carry the same jitter (this frame's NDC offset), so it cancels in their difference.
+// Vertex shader: the translated main runs once. The clip position it gave, before the viewport /
+// jitter epilogue, is taken to the previous frame's clip space with one matrix per draw (this title
+// places every object with one matrix, CommandProcessor::NoteObjectDraw). Both clip positions, after
+// the epilogue, go to two extra interpolants (TEXCOORD16, TEXCOORD17). Both carry the same jitter
+// (this frame's NDC offset), so it cancels in their difference.
 // Pixel shader: the translated main runs unchanged (alpha test included) and the wrapper also
 // writes SV_Target1 = (previous - current position in pixels, +y down; 1 = has object motion;
-// arms), or (0, 0, 0, arms) where the draw has no previous constants (the camera motion is used
-// there). arms: 1 where the draw's near plane (clip w - z) is not the scene camera's
-// (g_MotionParams.w): the first-person arms' own camera (element_masks.h).
-//
-// The previous-constants block: float4 g_PreviousConstants[256] (c0-c255 of the previous
-// frame, or this frame's when there is none) and float4 g_MotionParams (x: 1 if the previous
-// constants are the draw's, y, z: viewport width and height in pixels).
+// arms), or (0, 0, 0, arms) where the draw was not found in the previous frame (the camera motion
+// is used there). arms: 1 where the draw's near plane (clip w - z) is not the scene camera's
+// (g_MotionParams.w), element_masks.h.
 
 #include <string>
 
 namespace ObjectMotionShader
 {
-    constexpr unsigned kPreviousBlockFloat4s = 257;
+    // The variants' constants (b3 space4, Rhi::ConstantBlock::Previous).
+    struct Block
+    {
+        float params[4]; // x: 1 if to_previous is the draw's, yz: viewport size (pixels), w: near plane
+        float to_previous[16]; // row-major, column vectors
+    };
 
     // False with a reason if the HLSL is not in the shape the variant relies on (then the draw
     // keeps the original shader and gets the camera's motion).

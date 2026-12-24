@@ -65,10 +65,6 @@ public:
                             bool neural_textures, bool neural_bc7)
     {
         m_materials.Configure(mods_dir, dump_dir);
-        // The PlayStation prompts are drawn from the menu package the build puts in the mods
-        // folder (tools/xui_mod.py).
-        if (!mods_dir.empty())
-            m_glyphs.Load(mods_dir / "global" / "ui" / "XUI" / "assets.xzp");
         if (direct_storage && m_materials.HasOverrides() && m_device != nullptr)
             m_materials.SetStreamer(m_device->CreateFileStreamer());
         if (neural_textures && m_materials.NeuralFiles() > 0 && m_device != nullptr)
@@ -433,7 +429,8 @@ private:
             return size_t(h);
         }
     };
-    std::unordered_map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, GuestTexture, KeyHash> m_guest_textures; // by base + fetch constant
+    std::unordered_map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>, GuestTexture, KeyHash> m_guest_textures; // by base + fetch constant
+    float m_mip_bias = 0.0f; // of the draw being set up (BindTexture)
     MaterialOverrides m_materials;
     ButtonGlyphs m_glyphs;
     Port::PromptSet m_prompt_set = Port::PromptSet::Xbox; // the set uploaded
@@ -498,8 +495,6 @@ private:
     uint32_t m_scene_colour_base = 0;  // the frame's first full-size colour resolve destination
     uint64_t m_scene_colour_area = 0;  // pixels of it resolved so far this frame
     bool m_scene_resolved = false;     // the scene colour is resolved over the whole screen
-    bool m_title_depth_resolved = false; // the title resolved its scene depth this frame
-    uint32_t m_scene_draws_in_tile = 0;  // scene-camera draws since the tile's depth was copied
     float m_scene_depth_scale = 1.0f, m_scene_depth_offset = 0.0f; // the scene draws' viewport z
     uint32_t m_scene_draws_frame = 0;   // depth-tested draws with the scene camera this frame
     bool m_picture_drawn = false;
@@ -519,10 +514,7 @@ private:
     double m_register_clip_to_world[16] = {}; // the frame's scene camera, inverted
     void FlushRegisterLights(uint64_t frame);        // a movie or menu backdrop picture was drawn this frame (Port::SetPillarboxedPicture)
     bool m_tile_scene_drawn = false;     // the tile being drawn has drawn with the scene camera
-    bool m_tile_overlay = false;         // the tile's scene is done; its 2D overlay is being drawn
-    bool m_overlay_in_tiles = false;     // the title draws its HUD inside its tiles (30 frames running)
-    bool m_overlay_this_frame = false;   // a tile of this frame had a depth clear after its scene
-    uint32_t m_overlay_frames = 0;       // frames running with one
+    bool m_tile_depth_taken = false;     // its depth is copied (its depth resolve came before its colour)
     // Vertical predicated tiling (the NFSMW titles): a band's last resolve clears its eDRAM (copy
     // control colour clear), and the next band, drawn with the window offset moved up by the
     // band's height, starts in that cleared eDRAM. The logical target keeps each band at its own
@@ -613,13 +605,14 @@ private:
     uint32_t m_drs_changes = 0;   // changes made (the first are logged)
     float m_drs_target = -1.0f;   // the target the range was last logged for
 
-    // Per-object motion: each motion scene draw's vertex constants are kept under a draw key
-    // (VS, PS, vertex and index buffers, count, base vertex, and the key's occurrence in the
-    // frame), and the same key in the next frame finds them: the constants its vertices were
-    // placed with one frame earlier. NoteObjectDraw returns them, or nullptr without a match.
-    const uint32_t* NoteObjectDraw(const Geometry& g, const uint32_t* vs_constants);
+    // Per-object motion: the matrix that placed each scene draw (c0-c3) is kept under a draw key
+    // (VS, PS, vertex and index buffers, count, base vertex), and the same key in the next frame
+    // finds it. A mesh drawn several times (trees, rails, wheels) has several under its key; the one
+    // taken is the one nearest to where the draw would have been, had only the camera moved.
+    // NoteObjectDraw gives the matrix from the draw's clip space to its previous one (row-major,
+    // column vectors), or false without a match.
+    bool NoteObjectDraw(const Geometry& g, const uint32_t* vs_constants, float (&to_previous)[16]);
     void EndObjectFrame();
-    static constexpr uint32_t kKeptConstants = 256 * 4; // c0-c255, as uploaded
     bool m_object_motion = false;
     // The motion variants of the scene shaders (object_motion_shader.h), by the
     // original's compiled shader, and the logical-size motion target the scene draws write
@@ -628,12 +621,21 @@ private:
     std::unordered_map<const CompiledShader*, CompiledShader> m_motion_shaders;
     std::unique_ptr<Rhi::Texture> m_object_motion_rt;
     bool m_object_motion_failed = false;
-    // [m_draw_current]: this frame. The constants are packed in one buffer per frame (kept
-    // capacity, no allocation per draw); the map gives each key's offset in it.
-    std::unordered_map<uint64_t, uint32_t> m_draw_constants[2];
-    std::vector<uint32_t> m_draw_constant_data[2];
+    // [m_draw_current]: this frame. The map gives each key's last draw, m_draw_next the one of the
+    // same key before it (kNoDraw: none).
+    struct DrawMatrix
+    {
+        float m[4][4]; // clip = m * position
+    };
+    static constexpr uint32_t kNoDraw = ~0u;
+    static constexpr float kMaxObjectStep = 5.0f; // world units (metres) an object moves in a frame, at most
+    std::unordered_map<uint64_t, uint32_t> m_draw_keys[2];
+    std::vector<uint32_t> m_draw_next[2];
+    std::vector<DrawMatrix> m_draw_matrices[2];
     uint32_t m_draw_current = 0;
-    std::unordered_map<uint64_t, uint32_t> m_draw_occurrences; // this frame, per key without occurrence
+    // This frame's clip space to the previous frame's, for what stands still (row-major).
+    mutable float m_clip_to_previous[16] = {};
+    mutable bool m_clip_to_previous_valid = false;
     uint32_t m_object_draws = 0, m_object_matched = 0;          // this frame
     uint64_t m_object_frames = 0;
 

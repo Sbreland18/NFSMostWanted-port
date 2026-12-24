@@ -49,6 +49,7 @@ namespace Port
         float background_fps = 30.0f;
         // Effect toggles (patches/<game>/effects.cpp). On = the game's own behaviour. head_bob and
         // letterbox are read from the file but have no use here: the title has neither.
+        unsigned anisotropy = 16; // TextureFiltering: most taps of anisotropic filtering, 1 = the title's own
         bool head_bob = true, camera_shake = true, motion_blur = true, bloom = true, depth_of_field = true, letterbox = true;
         // Photo Mode (runtime/kernel/photo_mode.h): F9, or a gamepad's Back + right stick click,
         // freezes the world for a free camera. Off: the keys do nothing.

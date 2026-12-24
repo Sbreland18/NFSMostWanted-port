@@ -104,7 +104,6 @@ void ElementMasks::NoteDraw(Rhi::Texture& target, const Rhi::Rect& scissor, bool
         return;
     if (reads_resolved)
     {
-        m_post_seen = true;
         // Post-processing over a tile after its HUD began would be left out of the HUD-less
         // colour. (The next tile's bloom passes draw small rectangles at the target's corner,
         // over a tile already resolved: not that.)
@@ -136,39 +135,11 @@ void ElementMasks::NoteDraw(Rhi::Texture& target, const Rhi::Rect& scissor, bool
     m_rects.push_back(r);
 }
 
-void ElementMasks::NoteTileHud(Rhi::Texture& target, const Rhi::Rect& scissor)
-{
-    if (m_failed || m_rects.size() != m_tile_rects || m_rects.size() >= kMaxRects || scissor.right <= scissor.left ||
-        scissor.bottom <= scissor.top || !Ensure(target))
-        return;
-    Rhi::Rect r = scissor;
-    r.right = std::min<int32_t>(r.right, int32_t(target.Width()));
-    r.bottom = std::min<int32_t>(r.bottom, int32_t(target.Height()));
-    if (r.right <= r.left || r.bottom <= r.top)
-        return;
-    Rhi::ScopedMarker marker(*m_device, "Element masks: HUD-less copy (tile)");
-    m_device->CopyTexture(*m_snapshot, uint32_t(r.left), uint32_t(r.top), target, uint32_t(r.left), uint32_t(r.top), uint32_t(r.right - r.left),
-                          uint32_t(r.bottom - r.top));
-    m_rects.push_back(r);
-    m_tile_rects = m_rects.size();
-}
-
 Rhi::Texture* ElementMasks::EndFrame(uint64_t frame, Rhi::Texture& front, Rhi::Texture* object_motion, uint32_t render_width,
                                      uint32_t render_height)
 {
     std::vector<Rhi::Rect> rects;
     rects.swap(m_rects);
-    if (m_post_seen && m_tile_rects != 0)
-    {
-        // Post-processing came after the tiles' HUD (NoteTileHud): their copies are not the
-        // final picture without the HUD.
-        if (!m_tile_dropped_logged)
-            LOG_GPU(INFO, "Element masks: the HUD is drawn into the tiles before post-processing; no HUD-less colour for it");
-        m_tile_dropped_logged = true;
-        rects.erase(rects.begin(), rects.begin() + std::ptrdiff_t(m_tile_rects));
-    }
-    m_tile_rects = 0;
-    m_post_seen = false;
     m_built = false;
     if (m_failed || (rects.empty() && object_motion == nullptr && !m_debug) || !Ensure(front))
         return nullptr;

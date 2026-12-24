@@ -1140,6 +1140,12 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     // no depth (shadow volumes, decals) leave the motion of what is behind them.
     NoteSceneSurface(prim, desc);
     const bool scaled = ScaledDraw();
+    // An upscaler wants the textures of the scene it is given as sharp as at the display's size, and one
+    // level more (AMD's, Intel's and NVIDIA's guides): log2(render size / display size) - 1. In
+    // quarters, so that dynamic resolution needs few samplers.
+    m_mip_bias = m_upscaler != nullptr && (scaled || SceneDraw())
+                     ? std::round(4.0f * std::log2(float(scaled ? m_render_size[0] : RenderWidth()) / float(RenderWidth()))) / 4.0f - 1.0f
+                     : 0.0f;
     const bool scene_draw = scaled || SceneDraw();
     bool motion = false;
     // With the element masks on, the scene's draws take the variants without an upscaler too:
@@ -1341,9 +1347,10 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
             m_constants_version[s] = version;
         }
     const uint32_t (&vs_constants)[1024] = m_constants[0], (&ps_constants)[1024] = m_constants[1];
-    // Per-object motion: this scene draw's previous-frame constants, or its own when it has
-    // none (and then the flag says to use the camera's motion).
-    const uint32_t* previous_constants = motion ? NoteObjectDraw(g, vs_constants) : nullptr;
+    // Per-object motion: from this scene draw's clip space to its previous one.
+    ObjectMotionShader::Block motion_block{};
+    if (motion && NoteObjectDraw(g, vs_constants, motion_block.to_previous))
+        motion_block.params[0] = 1.0f;
 
     // Scissor (logical coordinates; the window offset is not applied, see the file comment).
     // (A view-mapped clear's scissor is in its own surface's pixels: scaled like its viewport.)
@@ -1406,53 +1413,14 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
     // HUD's; the first in a tile copies the picture before it (element_masks.h).
     if (m_scene_resolved && desc.write_mask != 0 && Port::Config::Get().MasksWanted())
         m_masks.NoteDraw(*m_rt, scissor, reads_resolved, !vs.translation.texture_fetches.empty() || !ps.translation.texture_fetches.empty());
-    // Photo Mode with the HUD hidden: the HUD's draws (as the element masks find them, and a
-    // band's overlay drawn before its resolve: m_tile_overlay) are left out.
-    if ((m_scene_resolved || m_tile_overlay) && desc.write_mask != 0 && !reads_resolved && Port::Photo::HideHud())
+    // Photo Mode with the HUD hidden: the HUD's draws (as the element masks find them) are left out.
+    if (m_scene_resolved && desc.write_mask != 0 && !reads_resolved && Port::Photo::HideHud())
         return; // VERIFIED_NOOP: Photo Mode hides the HUD; these draws are only the HUD.
     CarryBandClear();
-    // The scene depth for the scene buffers, from a title that resolves none (Resolve):
-    // Pocketbike Racer clears depth with a rectangle (depth function always, written) after
-    // each band's 3D scene and before its 2D overlay (the HUD, drawn into the band before its
-    // resolve, depth-tested and written too). So the band's depth is copied there, before the
-    // clear, once the band has drawn with the scene camera; what follows in the band is the
-    // overlay (m_tile_overlay: no scene draws, not jittered) until the band's resolve.
-    // Sneak King draws its HUD into each band after the band's scene, before the band's resolve,
-    // with no depth clear between (Pocketbike Racer's, below): screen-space draws (c3, the
-    // transform's w row, is (0, 0, 0, 1): VS 53924E9F.. with c0 (2 / 1696 or 3 / 1696, 0, 0, x),
-    // depth tested, not written, zctl 1C700542) after the band's scene. The first one starts the
-    // band's overlay as the depth clear does there: the depth is copied, nothing after is
-    // jittered or counted for the scene, and the element masks copy the band before its HUD
-    // (ElementMasks::NoteTileHud). Big Bumpin' draws the same vertex shader inside its scene
-    // tiles with the scene's perspective (c3 (0.58, -0.19, 0.79, 1946)): not that.
-    // The band's shadow volumes end with a screen-space quad too, stencil-tested (zctl 1C700573),
-    // before the King and the other objects are drawn: not the HUD.
-    if (!m_own_surface && !m_scene_resolved && !m_tile_overlay && m_tile_scene_drawn && m_scene_draws_in_tile >= 16 && prim != 0x08 && !reads_resolved &&
-        (depth_control & 1) == 0 &&
-        (!vs.translation.texture_fetches.empty() || !ps.translation.texture_fetches.empty()))
-    {
-        float c0[4], c3[4];
-        memcpy(c0, &vs_constants[0], sizeof(c0));
-        memcpy(c3, &vs_constants[12], sizeof(c3));
-        if (c3[0] == 0.0f && c3[1] == 0.0f && c3[2] == 0.0f && c3[3] == 1.0f && c0[0] > 0.0f && c0[1] == 0.0f && c0[2] == 0.0f)
-        {
-            if (m_depth != nullptr && !m_title_depth_resolved)
-                m_scene.CaptureDepth(*m_depth, scissor, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
-                                     m_object_motion ? m_object_motion_rt.get() : nullptr, m_scene_depth_scale, m_scene_depth_offset);
-            m_tile_overlay = true;
-            m_overlay_this_frame = true; // EndFrame: m_overlay_in_tiles once seen 30 frames running
-            if (desc.write_mask != 0 && Port::Config::Get().MasksWanted())
-                m_masks.NoteTileHud(*m_rt, scissor);
-            // Photo Mode with the HUD hidden: this draw is the band's first HUD draw (the check
-            // above ran before it started the overlay): Sneak King's "Missions" line.
-            if (desc.write_mask != 0 && Port::Photo::HideHud())
-                return;
-        }
-    }
     // A tile counts towards the scene (NoteSceneColourResolve) and its depth is the scene's only
     // once it has drawn with the scene camera: Big Bumpin' clears its full-size colour and depth
     // copies first, tile by tile (a clear rectangle and a colour and a depth resolve per tile).
-    if (!m_scene_resolved && !m_tile_overlay && prim != 0x08 && desc.depth_test && SceneCameraDraw())
+    if (!m_scene_resolved && prim != 0x08 && desc.depth_test && SceneCameraDraw())
     {
         m_tile_scene_drawn = true;
         ++m_scene_draws_frame;
@@ -1461,38 +1429,16 @@ void CommandProcessor::RenderDraw(uint32_t opcode, const uint32_t* data, uint32_
         m_scene_depth_scale = (vte & (1u << 4)) != 0 ? RegFloat(PA_CL_VPORT_XSCALE + 4) : 1.0f;
         m_scene_depth_offset = (vte & (2u << 4)) != 0 ? RegFloat(PA_CL_VPORT_XSCALE + 5) : 0.0f;
     }
-    if (!m_own_surface && !m_title_depth_resolved && !m_scene_resolved && !m_tile_overlay && m_depth != nullptr)
-    {
-        if (prim == 0x08 && desc.depth_write && desc.depth_func == Rhi::CompareFunc::Always)
-        {
-            if (m_scene_draws_in_tile > 0)
-            {
-                m_scene.CaptureDepth(*m_depth, scissor, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
-                                     m_object_motion ? m_object_motion_rt.get() : nullptr, m_scene_depth_scale, m_scene_depth_offset);
-                m_tile_overlay = true;
-                // A scene of its own before the clear (Pocketbike Racer: hundreds of draws a band),
-                // not Big Bumpin's menus (bands of one model each, then a clear and the menu).
-                if (m_scene_draws_in_tile >= 16)
-                    m_overlay_this_frame = true; // EndFrame: m_overlay_in_tiles once seen 30 frames running
-            }
-            m_scene_draws_in_tile = 0;
-        }
-        else if (prim != 0x08 && desc.depth_test && SceneCameraDraw())
-            ++m_scene_draws_in_tile;
-    }
     if (motion)
     {
         m_device->SetRenderTargets(*m_rt, *m_object_motion_rt, m_depth.get());
-        uint32_t previous[ObjectMotionShader::kPreviousBlockFloat4s * 4];
-        memcpy(previous, previous_constants != nullptr ? previous_constants : vs_constants, sizeof(vs_constants));
         // w: the scene camera's near plane, for the arms flag (element_masks.h), with the masks on.
         // Not under a viewport that maps depth otherwise (Big Bumpin' and Sneak King: z scale -1,
         // offset 1): clip w - z is then not the near plane, and every scene pixel read as arms.
         const bool plain_depth = m_scene_depth_scale == 1.0f && m_scene_depth_offset == 0.0f;
-        const float params[4] = {previous_constants != nullptr ? 1.0f : 0.0f, RW, RH,
-                                 Port::Config::Get().MasksWanted() && plain_depth ? m_scene_near : 0.0f};
-        memcpy(&previous[1024], params, sizeof(params));
-        m_device->SetConstants(Rhi::ConstantBlock::Previous, previous, sizeof(previous));
+        motion_block.params[1] = RW, motion_block.params[2] = RH;
+        motion_block.params[3] = Port::Config::Get().MasksWanted() && plain_depth ? m_scene_near : 0.0f;
+        m_device->SetConstants(Rhi::ConstantBlock::Previous, &motion_block, sizeof(motion_block));
     }
     else if (second)
         m_device->SetRenderTargets(*m_rt, *m_rt1, m_depth.get());
@@ -1886,11 +1832,13 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
     auto filter = [](uint32_t f) { return f == 0 ? Rhi::Filter::Point : Rhi::Filter::Linear; };
     sd.mag = filter((d[3] >> 19) & 3);
     sd.min = filter((d[3] >> 21) & 3);
-    sd.mip = Rhi::Filter::Point;
+    // The filter between mip levels (xenos.h TextureFilter, bits 23-24): 0 the nearest one, 1 both
+    // blended, 2 the largest level only.
+    const uint32_t mip_filter = (d[3] >> 23) & 3;
+    sd.mip = filter(mip_filter);
     sd.u = AddressMode((d[0] >> 10) & 7);
     sd.v = AddressMode((d[0] >> 13) & 7);
     sd.w = AddressMode((d[0] >> 16) & 7);
-    sampler = m_device->SamplerIndex(sd);
 
     const uint32_t format = d[1] & 0x3F, endian = (d[1] >> 6) & 3, base = d[1] & 0xFFFFF000;
     // Size (xenos.h xe_gpu_texture_fetch_t dword 2): 2D and cube 13/13 bits (cube: 6 faces),
@@ -1901,6 +1849,22 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
     const uint32_t slices = volume ? ((d[2] >> 22) & 0x3FF) + 1 : dimension == 3 ? 6 : 1;
     const uint32_t pitch = ((d[0] >> 22) & 0x1FF) * 32;
     const bool tiled = (d[0] >> 31) != 0;
+    // Mip levels below the first (dword 5: their address, bit 11 whether the small ones share a
+    // tile; dword 4 bits 6-9: the last level, 12-21 the title's bias in 32nds).
+    const uint32_t mip_base = d[5] & 0xFFFFF000;
+    const uint32_t log2_w = std::bit_width(width - 1), log2_h = std::bit_width(height - 1); // rounded up
+    uint32_t levels = 1;
+    if (!volume && mip_filter != 2 && mip_base != 0)
+        levels += std::min((d[4] >> 6) & 0xF, uint32_t(std::bit_width(std::max(width, height))) - 1);
+    if (((d[4] >> 2) & 0xF) != 0)
+        LogOnce("A texture's first mip levels are skipped (fetch constant dword 4 %08X): not supported, all are used", d[4]);
+    if (levels > 1)
+    {
+        sd.mip_bias = float(int32_t(d[4] << 10) >> 22) / 32.0f + m_mip_bias;
+        if (sd.min == Rhi::Filter::Linear && sd.mag == Rhi::Filter::Linear)
+            sd.anisotropy = uint8_t(Port::Config::Get().anisotropy);
+    }
+    sampler = m_device->SamplerIndex(sd);
 
     // Components before the swizzle: single- and two-component formats replicate their last
     // component into the rest (xenos.h TextureFormat notes); then the fetch constant swizzle
@@ -2020,7 +1984,7 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
     if (block > 1 && ((width | height) & 3) != 0)
         LogOnce("DXT texture %ux%u is not a whole number of blocks: stored padded to %ux%u", width, height, blocks_w * 4,
                 blocks_h * 4);
-    GuestTexture& gt = m_guest_textures[{base, d[0], d[1], d[2]}];
+    GuestTexture& gt = m_guest_textures[{base, d[0], d[1], d[2], levels > 1 ? mip_base | levels : 0}];
     // The texture as the guest describes it, or (material overrides) its replacement's.
     auto create = [&](const MaterialOverrides::Image* image) {
         Rhi::TextureDesc td;
@@ -2029,6 +1993,7 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         td.format = image != nullptr ? image->format : host_format;
         td.kind = volume ? Rhi::TextureKind::Texture3D : dimension == 3 ? Rhi::TextureKind::Cube : Rhi::TextureKind::Texture2D;
         td.depth = volume ? slices : 1;
+        td.mips = image != nullptr ? 1 : levels;
         td.name = image != nullptr ? "guest texture (replaced)" : "guest texture";
         gt.texture = m_device->CreateTexture(td);
         gt.replacement = image;
@@ -2067,7 +2032,26 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         if (tiled)
             slice_rows = (slice_rows + 31) & ~31u;
         const uint32_t slice_stride = volume ? row_bytes * slice_rows : (row_bytes * slice_rows + 4095) & ~4095u;
-        const uint32_t extent = tiled ? pitch_aligned * ((blocks_h + 31) & ~31u) * bpp : (pitch_blocks * (blocks_h - 1) + blocks_w) * bpp;
+        // Levels no wider or no higher than 16 texels share one tile (Xenia texture_util
+        // GetPackedMipLevel, GetPackedMipOffset): the level that starts it, and where in it a
+        // level's first block is.
+        const uint32_t log2_size = std::min(log2_w, log2_h);
+        const uint32_t tail = ((d[5] >> 11) & 1) == 0 || volume ? ~0u : log2_size > 4 ? log2_size - 4 : 0;
+        const auto place = [&](uint32_t level, uint32_t& x, uint32_t& y) {
+            x = y = 0;
+            if (level < tail)
+                return;
+            const uint32_t n = level - tail;
+            const bool wide = log2_w > log2_h;
+            if (n < 3)
+                (wide ? y : x) = (16u >> n) / block;
+            else
+                (wide ? x : y) = ((1u << ((wide ? log2_w : log2_h) - tail)) >> (n - 2)) / block;
+        };
+        uint32_t base_x = 0, base_y = 0;
+        place(0, base_x, base_y);
+        const uint32_t extent = tiled ? pitch_aligned * ((base_y + blocks_h + 31) & ~31u) * bpp
+                                      : (pitch_blocks * (base_y + blocks_h - 1) + base_x + blocks_w) * bpp;
         const uint8_t* src = PhysicalRange(base, slice_stride * (slices - 1) + extent);
         if (src == nullptr)
         {
@@ -2075,10 +2059,32 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
             return 0;
         }
         const size_t bytes = size_t(slice_stride) * (slices - 1) + extent;
-        const uint64_t sampled = SampledHash(src, bytes);
+        // The levels below the first, one after the other at mip_base, each as large as a power of two
+        // texture's would be, in whole tiles (tiled) or rows of 256 bytes, its slices 4 KB aligned.
+        struct Level
+        {
+            uint32_t offset = 0, pitch = 0, stride = 0; // bytes, blocks, bytes from slice to slice
+        };
+        Level level_at[16];
+        uint32_t mip_bytes = 0;
+        for (uint32_t l = 1; l < levels && l <= tail; l++)
+        {
+            const uint32_t w = (std::max(1u, (1u << log2_w) >> l) + block - 1) / block, h = (std::max(1u, (1u << log2_h) >> l) + block - 1) / block;
+            level_at[l].offset = mip_bytes;
+            level_at[l].pitch = tiled ? (w + 31) & ~31u : ((w * bpp + 255) & ~255u) / bpp;
+            level_at[l].stride = (level_at[l].pitch * ((h + 31) & ~31u) * bpp + 4095) & ~4095u;
+            mip_bytes += level_at[l].stride * slices;
+        }
+        const uint8_t* mip_src = mip_bytes != 0 ? PhysicalRange(mip_base, mip_bytes) : nullptr;
+        if (mip_bytes != 0 && mip_src == nullptr)
+        {
+            LogOnce("The mip levels of a texture, at 0x%08X, are not in allocated physical memory", mip_base);
+            return 0;
+        }
+        const uint64_t sampled = SampledHash(src, bytes) ^ (mip_src != nullptr ? SampledHash(mip_src, mip_bytes) * 3 : 0);
         if (gt.uploaded && !gt.dynamic && sampled == gt.sampled && m_check_clock < gt.full_frame + kFullCheckFrames)
             return bound();
-        const uint64_t hash = GuestHash(src, bytes);
+        const uint64_t hash = GuestHash(src, bytes) ^ (mip_src != nullptr ? GuestHash(mip_src, mip_bytes) * 3 : 0);
         gt.full_frame = m_check_clock;
         gt.sampled = sampled;
         if (gt.uploaded && hash == gt.hash)
@@ -2098,12 +2104,12 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
             std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
             ~Timed() { work.texture_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
         } timed{m_work_frame};
-        m_work_frame.texture_mb += double(bytes) / 1048576;
+        m_work_frame.texture_mb += double(bytes + mip_bytes) / 1048576;
         const uint32_t x_or = EndianXor(endian);
-        std::vector<uint8_t> texels(size_t(blocks_w) * blocks_h * bpp);
-        for (uint32_t z = 0; z < slices; z++)
-        {
-            const uint8_t* slice = src + size_t(z) * slice_stride;
+        std::vector<uint8_t> texels;
+        // One level of one slice, `w` x `h` blocks from (x0, y0) on: into texels, endian swapped.
+        const auto read = [&](const uint8_t* slice, uint32_t row, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h) {
+            texels.resize(size_t(w) * h * bpp);
             // Blocks of whole words: gathered as they are, then swapped in one vectorised pass.
             if (bpp >= 4)
             {
@@ -2111,29 +2117,33 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
                 raw.resize(texels.size());
                 const auto gather = [&]<uint32_t N>() {
                     uint8_t* out = raw.data();
-                    for (uint32_t y = 0; y < blocks_h; y++)
-                        for (uint32_t x = 0; x < blocks_w; x++, out += N)
-                            memcpy(out, slice + (tiled ? uint32_t(Tiled2D(int32_t(x), int32_t(y), pitch_aligned, log2_bpp)) : (y * pitch_blocks + x) * N), N);
+                    for (uint32_t y = y0; y < y0 + h; y++)
+                        for (uint32_t x = x0; x < x0 + w; x++, out += N)
+                            memcpy(out, slice + (tiled ? uint32_t(Tiled2D(int32_t(x), int32_t(y), row, log2_bpp)) : (y * row + x) * N), N);
                 };
                 bpp == 4 ? gather.template operator()<4>() : bpp == 8 ? gather.template operator()<8>() : gather.template operator()<16>();
                 CopySwapped(texels.data(), raw.data(), uint32_t(raw.size()), endian);
+                return;
             }
-            else
-            for (uint32_t y = 0; y < blocks_h; y++)
-                for (uint32_t x = 0; x < blocks_w; x++)
+            for (uint32_t y = 0; y < h; y++)
+                for (uint32_t x = 0; x < w; x++)
                 {
-                    const uint32_t offset = tiled ? uint32_t(Tiled2D(int32_t(x), int32_t(y), pitch_aligned, log2_bpp))
-                                                  : (y * pitch_blocks + x) * bpp;
+                    const uint32_t offset =
+                        tiled ? uint32_t(Tiled2D(int32_t(x0 + x), int32_t(y0 + y), row, log2_bpp)) : ((y0 + y) * row + x0 + x) * bpp;
                     for (uint32_t b = 0; b < bpp; b++)
-                        texels[(size_t(y) * blocks_w + x) * bpp + b] = slice[(offset + b) ^ x_or];
+                        texels[(size_t(y) * w + x) * bpp + b] = slice[(offset + b) ^ x_or];
                 }
+        };
+        const bool packed16 = format == 3 || format == 4 || format == 15; // expanded to host_format after the read
+        for (uint32_t z = 0; z < slices; z++)
+        {
+            read(src + size_t(z) * slice_stride, tiled ? pitch_aligned : pitch_blocks, base_x, base_y, blocks_w, blocks_h);
             // Material overrides (2D textures): the top level's identity names its replacement
             // and material; --dump-textures writes it out (not a texture that keeps changing).
             const MaterialOverrides::Image* image = nullptr;
             gt.material = {};
             if (z == 0)
                 gt.opaque = m_observer != nullptr && dimension == 1 && OpaqueTexels(host_format, format, texels);
-            const bool packed16 = format == 3 || format == 4 || format == 15; // texels not yet expanded to host_format
             if (z == 0 && dimension == 1 && m_materials.Active() && !packed16)
             {
                 const uint64_t identity = MaterialOverrides::Identity(host_format, blocks_w * block, blocks_h * block, texels.data(), texels.size());
@@ -2149,23 +2159,13 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
                 }
             }
             // The controller prompts: the PlayStation version while that set is shown (a mod's
-            // replacement wins). Matched by the hash of the texels XUI uploads for the images.
-            if (z == 0 && dimension == 1 && image == nullptr && bpp == 4 && m_glyphs.Loaded())
+            // replacement wins).
+            if (dimension == 1 && image == nullptr && host_format == Rhi::Format::BC3_UNORM && blocks_w == 8 && blocks_h == 8)
             {
                 ButtonGlyphs::Kind kind;
-                gt.glyph = m_glyphs.Match(blocks_w, blocks_h, XXH3_64bits(texels.data(), texels.size()), kind);
+                gt.glyph = ButtonGlyphs::Match(MaterialOverrides::Identity(host_format, 32, 32, texels.data(), texels.size()), kind);
                 if (gt.glyph && m_prompt_set == Port::PromptSet::PlayStation)
-                    image = &m_glyphs.PlayStation(kind, host_format, blocks_w, blocks_h, texels.data());
-            }
-            // These games' own prompt textures (compressed; button_glyphs.h kKnown), by identity.
-            const uint32_t texel_w = blocks_w * block, texel_h = blocks_h * block;
-            if (z == 0 && dimension == 1 && image == nullptr && !(gt.glyph && bpp == 4 && m_glyphs.Loaded()) && texel_w <= 64 && texel_h <= 64 && !packed16)
-            {
-                ButtonGlyphs::Kind kind;
-                const uint64_t identity = MaterialOverrides::Identity(host_format, texel_w, texel_h, texels.data(), texels.size());
-                gt.glyph = ButtonGlyphs::MatchKnown(identity, texel_w, texel_h, kind);
-                if (gt.glyph && m_prompt_set == Port::PromptSet::PlayStation)
-                    image = &m_glyphs.Known(identity, kind, texel_w, texel_h);
+                    image = &m_glyphs.PlayStation(kind);
             }
             if (z == 0 && image != gt.replacement && !create(image))
                 return 0;
@@ -2174,14 +2174,24 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
                 m_device->UploadTexture(*gt.texture, image->data.data(), image->row_pitch, 0);
                 break; // a 2D texture's replacement: its one slice
             }
-            if (format == 3 || format == 4 || format == 15)
+            for (uint32_t l = 0; l < levels; l++)
             {
-                ExpandPacked16(format, texels);
-                m_device->UploadTexture(*gt.texture, texels.data(), blocks_w * 4, z);
-                texels.resize(size_t(blocks_w) * blocks_h * bpp); // the next slice's gather
+                const uint32_t w = (std::max(1u, (blocks_w * block) >> l) + block - 1) / block;
+                if (l > 0)
+                {
+                    const uint32_t h = (std::max(1u, (blocks_h * block) >> l) + block - 1) / block;
+                    const uint32_t stored = std::min(l, tail);
+                    uint32_t x = 0, y = 0;
+                    place(l, x, y);
+                    if (stored == 0) // the whole texture is in the one tile
+                        read(src + size_t(z) * slice_stride, tiled ? pitch_aligned : pitch_blocks, x, y, w, h);
+                    else
+                        read(mip_src + level_at[stored].offset + size_t(z) * level_at[stored].stride, level_at[stored].pitch, x, y, w, h);
+                }
+                if (packed16)
+                    ExpandPacked16(format, texels);
+                m_device->UploadTexture(*gt.texture, texels.data(), w * (packed16 ? 4 : bpp), z, l);
             }
-            else
-                m_device->UploadTexture(*gt.texture, texels.data(), blocks_w * bpp, z);
         }
     }
     return bound();
@@ -2513,22 +2523,11 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
     char name[96];
     snprintf(name, sizeof(name), "Resolve (%d,%d)-(%d,%d) to 0x%08X", lx0, ly0, lx1, ly1, base);
     Rhi::ScopedMarker marker(*m_device, name);
-    // The tile's scene depth is copied at the resolve of its scene colour, before the resolve's
-    // clear, unless it was already taken at a depth clear (RenderDraw): for a title that resolves
-    // no depth, and for one that resolves it after the colour (Big Bumpin'), whose last tile's
-    // colour completes the scene and starts the upscaler before that tile's depth resolve.
-    bool tile_depth_taken = false;
-    if (!depth && full_size && (m_scene_colour_base == 0 || base == m_scene_colour_base))
-    {
-        if (!m_scene_resolved && !m_tile_overlay && m_tile_scene_drawn && m_depth != nullptr)
-        {
-            m_scene.CaptureDepth(*m_depth, read_rect, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
-                                 m_object_motion ? m_object_motion_rt.get() : nullptr, m_scene_depth_scale, m_scene_depth_offset);
-            tile_depth_taken = true;
-        }
-        m_scene_draws_in_tile = 0;
-        m_tile_overlay = false;
-    }
+    // The band's scene depth, unless its own resolve (this title's comes before the colour's) gave it.
+    if (!depth && full_size && m_tile_scene_drawn && !m_tile_depth_taken && !m_scene_resolved && m_depth != nullptr &&
+        (m_scene_colour_base == 0 || base == m_scene_colour_base))
+        m_scene.CaptureDepth(*m_depth, read_rect, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
+                             m_object_motion ? m_object_motion_rt.get() : nullptr, m_scene_depth_scale, m_scene_depth_offset);
     if (depth)
     {
         if (rt.depth == nullptr || rt.depth->Width() != host_width || rt.depth->Height() != host_height)
@@ -2557,10 +2556,9 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
         // for the scene buffers export at the swap, at the scene's render resolution.
         if (full_size && m_tile_scene_drawn)
         {
-            m_tile_scene_drawn = false;
+            m_tile_depth_taken = true;
             m_scene.CaptureDepth(*m_depth, read_rect, scaled ? m_render_size[0] : RenderWidth(), scaled ? m_render_size[1] : RenderHeight(),
                                  m_object_motion ? m_object_motion_rt.get() : nullptr, m_scene_depth_scale, m_scene_depth_offset);
-            m_title_depth_resolved = true;
         }
     }
     else if (scaled)
@@ -2613,8 +2611,8 @@ void CommandProcessor::Resolve(const CompiledShader& vs)
                 PhotoDepthOfField(*rt.texture);
         }
     }
-    if (tile_depth_taken)
-        m_tile_scene_drawn = false; // the tile's depth resolve that follows copies nothing more
+    if (!depth && full_size)
+        m_tile_scene_drawn = m_tile_depth_taken = false; // the next band's scene has not begun
     if (!depth && !scaled && host_width == pitch && host_height == height && dest_log2_bpp == 2 && pitch <= kWritebackMaxSize && height <= kWritebackMaxSize)
         RequestResolveWriteback(rt, base, pitch, height, dest_info & 7, rt.last_frame == ~0ull || m_frames > rt.last_frame + 2);
     rt.last_frame = m_frames;
@@ -2722,23 +2720,16 @@ void CommandProcessor::NoteSceneSurface(uint32_t prim, const Rhi::PipelineDesc& 
         LOG_GPU(INFO, "Scene surface: rows %u pixels wide (surface %08X)", SurfaceRow(), R(Reg::RB_SURFACE_INFO));
 }
 
-// A predicated tile of the screen: its window scissor (PA_SC_WINDOW_SCISSOR_TL/BR, logical
-// coordinates as in RenderDraw) is the whole height (tiles side by side, Condemned 2) or the
-// whole width (bands one above the other: Pocketbike Racer at 21:9, (0,0)-(1696,256),
-// (0,256)-(1696,512), (0,512)-(1696,720)); or the tiles form a grid (Big Bumpin' at 21:9:
-// (0,0)-(640,480), (640,0)-(1280,480), (1280,0)-(1696,480) over the same at 480-720), and the
-// draw's viewport is the whole screen (PA_CL_VPORT_XSCALE / YSCALE, 848 and -360 there). In
-// every case the viewport is the whole screen: Pocketbike Racer's water reflection is drawn
-// into a 1024x768 surface (10000410) with a window scissor of the whole height and viewport
-// 512 / -384, and was taken for the scene (jittered, counted). The shadow map, the reflections
-// and the other small targets are none of these.
+// A band (or tile) of the screen: the window scissor covers its whole width or height, and the
+// viewport is exactly the screen's. This title draws its scene in three bands of the width; its
+// 1600x1600 shadow maps have a wide enough scissor too, but a larger viewport.
 bool CommandProcessor::SceneTileScissor() const
 {
     const uint32_t vte = R(Reg::PA_CL_VTE_CNTL);
     if ((vte & 5u) != 5u)
         return false;
     const float half_width = std::fabs(RegFloat(Reg::PA_CL_VPORT_XSCALE)), half_height = std::fabs(RegFloat(Reg::PA_CL_VPORT_XSCALE + 2));
-    if (2.0f * half_width < float(kTitleWidth) - 1.0f || 2.0f * half_height < float(kTitleHeight) - 1.0f)
+    if (std::fabs(2.0f * half_width - float(kTitleWidth)) > 1.0f || std::fabs(2.0f * half_height - float(kTitleHeight)) > 1.0f)
         return false;
     const uint32_t tl = R(Reg::PA_SC_WINDOW_SCISSOR_TL), br = R(Reg::PA_SC_WINDOW_SCISSOR_BR);
     const uint32_t left = tl & 0x3FFF, top = (tl >> 16) & 0x3FFF, right = br & 0x3FFF, bottom = (br >> 16) & 0x3FFF;
@@ -2749,7 +2740,7 @@ bool CommandProcessor::SceneTileScissor() const
 
 bool CommandProcessor::SceneCameraDraw() const
 {
-    if (m_scene_resolved || m_tile_overlay || !SceneTileScissor())
+    if (m_scene_resolved || !SceneTileScissor())
         return false;
     // Only on the scene's own surface (or a view of it): see NoteSceneSurface.
     if (m_scene_rows.count(SurfaceRow()) == 0)
@@ -2761,6 +2752,19 @@ bool CommandProcessor::SceneCameraDraw() const
         Video::SceneCamera camera;
         m_scene_camera = Video::GetSceneCamera(m_last_swap + 1, camera) ? 1 : 0;
         m_scene_near = m_scene_camera == 1 ? -camera.view_to_clip[11] : 0.0f;
+        // previous world to clip x (this eye's translation x this clip to eye-relative world)
+        Video::SceneCamera last;
+        float to_world[16];
+        m_clip_to_previous_valid =
+            m_scene_camera == 1 && Video::GetSceneCamera(m_last_swap, last) && SceneBuffers::ClipToEyeRelativeWorld(camera, to_world);
+        for (uint32_t r = 0; m_clip_to_previous_valid && r < 4; r++)
+            for (uint32_t c = 0; c < 4; c++)
+            {
+                const float* w = last.world_to_clip + r * 4;
+                const double origin = double(w[0]) * camera.eye[0] + double(w[1]) * camera.eye[1] + double(w[2]) * camera.eye[2] + w[3];
+                m_clip_to_previous[r * 4 + c] = float(double(w[0]) * to_world[c] + double(w[1]) * to_world[4 + c] +
+                                                      double(w[2]) * to_world[8 + c] + origin * to_world[12 + c]);
+            }
     }
     return m_scene_camera == 1;
 }
@@ -2774,7 +2778,7 @@ namespace
     }
 }
 
-const uint32_t* CommandProcessor::NoteObjectDraw(const Geometry& g, const uint32_t* vs_constants)
+bool CommandProcessor::NoteObjectDraw(const Geometry& g, const uint32_t* vs_constants, float (&to_previous)[16])
 {
     // The cached GPU buffers stand for the guest buffers they copy (one per guest address and
     // layout, kept across frames); CPU-built geometry has only its shape.
@@ -2783,19 +2787,90 @@ const uint32_t* CommandProcessor::NoteObjectDraw(const Geometry& g, const uint32
     for (const auto& s : g.gpu_streams)
         key = Mix(key, reinterpret_cast<uintptr_t>(s.buffer));
     key = Mix(key, reinterpret_cast<uintptr_t>(g.gpu_index));
-    const uint32_t occurrence = m_draw_occurrences[key]++;
-    key = Mix(key, occurrence);
 
-    auto& data = m_draw_constant_data[m_draw_current];
-    m_draw_constants[m_draw_current][key] = uint32_t(data.size());
-    data.insert(data.end(), vs_constants, vs_constants + kKeptConstants);
+    // The title's scene shaders place a vertex with c0-c3 (clip x, y, z, w = dot(position, c)).
+    DrawMatrix now;
+    memcpy(now.m, vs_constants, sizeof(now.m));
+    auto& next = m_draw_next[m_draw_current];
+    const auto [head, first] = m_draw_keys[m_draw_current].try_emplace(key, kNoDraw);
+    next.push_back(head->second);
+    head->second = uint32_t(next.size() - 1);
+    m_draw_matrices[m_draw_current].push_back(now);
     m_object_draws++;
-    const auto& previous = m_draw_constants[m_draw_current ^ 1];
-    const auto it = previous.find(key);
-    if (it == previous.end())
-        return nullptr;
+    const uint32_t previous = m_draw_current ^ 1;
+    const auto it = m_draw_keys[previous].find(key);
+    if (it == m_draw_keys[previous].end() || !m_clip_to_previous_valid)
+        return false;
+
+    float still[4][4] = {}; // where the draw would have been, had only the camera moved
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t k = 0; k < 4; k++)
+            for (uint32_t c = 0; c < 4; c++)
+                still[r][c] += m_clip_to_previous[r * 4 + k] * now.m[k][c];
+    const DrawMatrix* best = nullptr;
+    float best_distance = 0.0f, best_step = 0.0f, best_turn = 0.0f;
+    for (uint32_t draw = it->second; draw != kNoDraw; draw = m_draw_next[previous][draw])
+    {
+        const DrawMatrix& then = m_draw_matrices[previous][draw];
+        float step = 0.0f, turn = 0.0f;
+        for (const uint32_t r : {0u, 1u, 3u}) // x, y and w: z says no more than w
+        {
+            const float d = then.m[r][3] - still[r][3];
+            step += d * d;
+            for (uint32_t c = 0; c < 3; c++)
+                turn += (then.m[r][c] - still[r][c]) * (then.m[r][c] - still[r][c]);
+        }
+        const float distance = step + 0.01f * turn; // the turn only decides between draws in one place
+        if (best == nullptr || distance < best_distance)
+            best = &then, best_distance = distance, best_step = step, best_turn = turn;
+    }
+    if (!(best_step <= kMaxObjectStep * kMaxObjectStep))
+        return false;
+
+    double to_then[4][4];
+    if (best_step < 1e-4f && best_turn < 1e-6f) // stands still (within 1 cm: the constants' own rounding)
+        for (uint32_t i = 0; i < 16; i++)
+            to_then[i / 4][i % 4] = m_clip_to_previous[i];
+    else
+    {
+        // then x inverse(now), by elimination on the transposes: now^T x^T = then^T.
+        double a[4][8];
+        for (uint32_t r = 0; r < 4; r++)
+            for (uint32_t c = 0; c < 4; c++)
+                a[r][c] = now.m[c][r], a[r][4 + c] = best->m[c][r];
+        for (uint32_t c = 0; c < 4; c++)
+        {
+            uint32_t pivot = c;
+            for (uint32_t r = c + 1; r < 4; r++)
+                if (std::fabs(a[r][c]) > std::fabs(a[pivot][c]))
+                    pivot = r;
+            if (std::fabs(a[pivot][c]) < 1e-12)
+                return false; // flat: the camera's motion
+            std::swap(a[c], a[pivot]);
+            for (uint32_t r = 0; r < 4; r++)
+                if (r != c)
+                {
+                    const double f = a[r][c] / a[c][c];
+                    for (uint32_t k = c; k < 8; k++)
+                        a[r][k] -= f * a[c][k];
+                }
+        }
+        for (uint32_t r = 0; r < 4; r++)
+            for (uint32_t c = 0; c < 4; c++)
+                to_then[c][r] = a[r][4 + c] / a[r][r];
+    }
+    // The shaders then shift x and y by c4.xy of w (r0.xy = r0.ww * C(4).xy + r0.xy), the same both
+    // frames: undone before the matrix and done again after it.
+    float shift[2];
+    memcpy(shift, vs_constants + 16, sizeof(shift));
+    for (uint32_t r = 0; r < 4; r++)
+        to_then[r][3] -= to_then[r][0] * shift[0] + to_then[r][1] * shift[1];
+    for (uint32_t c = 0; c < 4; c++)
+        to_then[0][c] += shift[0] * to_then[3][c], to_then[1][c] += shift[1] * to_then[3][c];
+    for (uint32_t i = 0; i < 16; i++)
+        to_previous[i] = float(to_then[i / 4][i % 4]);
     m_object_matched++;
-    return m_draw_constant_data[m_draw_current ^ 1].data() + it->second;
+    return true;
 }
 
 const CommandProcessor::CompiledShader* CommandProcessor::GetMotionShader(bool pixel, const CompiledShader& original, uint64_t hash)
@@ -2987,7 +3062,7 @@ void CommandProcessor::CaptureDraw(const Geometry& g, const CompiledShader& vs, 
         key = Mix(key, reinterpret_cast<uintptr_t>(s.buffer));
     key = Mix(key, reinterpret_cast<uintptr_t>(g.gpu_index));
     const uint64_t identity = key; // without the constants (the camera is in them)
-    key = Mix(key, XXH3_64bits(vs_constants, kKeptConstants * 4));
+    key = Mix(key, XXH3_64bits(vs_constants, sizeof(uint32_t) * 1024));
     if (!m_capture_keys.try_emplace(key, uint32_t(m_captured.draws.size())).second)
         return;
     if (uint64_t(m_captured.vertex_count + vertices) * Rhi::kCapturedVertexBytes > kCaptureBytes)
@@ -3048,7 +3123,7 @@ void CommandProcessor::CaptureDraw(const Geometry& g, const CompiledShader& vs, 
     memcpy(&constants[67], &zero, 4);
     m_device->SetStreamOutput(m_capture_buffers[m_capture_index].get(), m_captured.draws.empty());
     m_device->SetPipeline(*pipeline_it->second);
-    m_device->SetConstants(Rhi::ConstantBlock::Vertex, vs_constants, kKeptConstants * 4);
+    m_device->SetConstants(Rhi::ConstantBlock::Vertex, vs_constants, sizeof(uint32_t) * 1024);
     m_device->SetConstants(Rhi::ConstantBlock::Shared, constants, sizeof(constants));
     m_device->SetConstants(Rhi::ConstantBlock::Previous, m_captured.clip_to_world, sizeof(m_captured.clip_to_world));
     for (uint32_t s = 0; s < g.gpu_streams.size(); s++)
@@ -3147,14 +3222,15 @@ void CommandProcessor::EndObjectFrame()
                 100.0 * double(m_object_matched) / double(m_object_draws));
     // A frame without scene draws (menus, loading) breaks the chain: nothing to match next.
     m_draw_current ^= 1;
-    m_draw_constants[m_draw_current].clear();
-    m_draw_constant_data[m_draw_current].clear();
+    m_draw_keys[m_draw_current].clear();
+    m_draw_next[m_draw_current].clear();
+    m_draw_matrices[m_draw_current].clear();
     if (m_object_draws == 0)
     {
-        m_draw_constants[m_draw_current ^ 1].clear();
-        m_draw_constant_data[m_draw_current ^ 1].clear();
+        m_draw_keys[m_draw_current ^ 1].clear();
+        m_draw_next[m_draw_current ^ 1].clear();
+        m_draw_matrices[m_draw_current ^ 1].clear();
     }
-    m_draw_occurrences.clear();
     m_object_draws = m_object_matched = 0;
 }
 
@@ -3297,9 +3373,7 @@ void CommandProcessor::UpdateUpscaler()
     // DLSS Ray Reconstruction denoises the ray-traced GI (ReSTIR's) in place of NRD.
     const bool rr = setting == Port::Config::Upscaler::Dlss && Port::Config::Get().rt_ray_reconstruction && m_rt_gi &&
                     m_observer != nullptr && (Port::Config::Get().rt_restir || Port::Config::Get().rt_path_tracing);
-    // (The HUD-in-tiles fallback below changes only a mode below native.)
-    const bool overlay_fallback = m_overlay_in_tiles && mode != Port::Config::UpscalerMode{};
-    const int key = int(setting) | int(mode) << 4 | int(rr) << 8 | int(overlay_fallback) << 9;
+    const int key = int(setting) | int(mode) << 4 | int(rr) << 8;
     const uint32_t w = RenderWidth(), h = RenderHeight();
     if (m_retired_frames > 0 && --m_retired_frames == 0)
         m_retired_upscaler.reset();
@@ -3330,17 +3404,7 @@ void CommandProcessor::UpdateUpscaler()
                                                       Rhi::UpscalerQuality::Balanced, Rhi::UpscalerQuality::Performance,
                                                       Rhi::UpscalerQuality::UltraPerformance};
     static constexpr const char* kModeNames[] = {"native", "Quality", "Balanced", "Performance", "Ultra Performance"};
-    size_t m = std::min(size_t(mode), std::size(kModes) - 1);
-    // A title that draws its HUD into each tile before the tile's scene is resolved (Pocketbike
-    // Racer: m_tile_overlay) would have the HUD drawn at the render size and upscaled with the
-    // scene, cut at the tiles' edges. Its scene stays at the display size: anti-aliasing only.
-    if (m_overlay_in_tiles && m != 0)
-    {
-        LOG_GPU(WARN, "Upscaler: %s mode asked, but this game draws its HUD into the scene before the scene is complete, so the scene "
-                      "stays at %ux%u (native anti-aliasing) to keep the HUD sharp",
-                kModeNames[m], w, h);
-        m = 0;
-    }
+    const size_t m = std::min(size_t(mode), std::size(kModes) - 1);
     desc.quality = kModes[m];
     const float ratio = Rhi::UpscaleRatio(desc.quality);
     desc.display_width = w;

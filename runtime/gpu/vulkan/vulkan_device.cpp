@@ -1312,7 +1312,7 @@ namespace
             ci.imageType = desc.kind == Rhi::TextureKind::Texture3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
             ci.format = t->format;
             ci.extent = {desc.width, desc.height, desc.kind == Rhi::TextureKind::Texture3D ? desc.depth : 1};
-            ci.mipLevels = 1;
+            ci.mipLevels = desc.mips;
             t->layers = desc.kind == Rhi::TextureKind::Cube ? 6 : 1;
             ci.arrayLayers = t->layers;
             if (desc.kind == Rhi::TextureKind::Cube)
@@ -1364,16 +1364,19 @@ namespace
             return t;
         }
 
-        void UploadTexture(Rhi::Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice) override
+        void UploadTexture(Rhi::Texture& texture, const void* data, uint32_t row_pitch, uint32_t slice, uint32_t mip) override
         {
             auto& t = static_cast<VulkanTexture&>(texture);
             if (!EnsureOpen())
                 return;
             EndRendering();
+            if (mip >= t.desc.mips)
+                return;
+            const uint32_t width = std::max(t.desc.width >> mip, 1u), height = std::max(t.desc.height >> mip, 1u);
             const bool bc = Rhi::IsBlockCompressed(t.desc.format);
             const uint32_t unit = Rhi::FormatBytes(t.desc.format); // per texel, or per 4x4 block
-            const uint32_t columns = bc ? (t.desc.width + 3) / 4 : t.desc.width;
-            const uint32_t rows = bc ? (t.desc.height + 3) / 4 : t.desc.height;
+            const uint32_t columns = bc ? (width + 3) / 4 : width;
+            const uint32_t rows = bc ? (height + 3) / 4 : height;
             const uint32_t row_bytes = columns * unit;
             if (row_pitch < row_bytes)
             {
@@ -1390,9 +1393,9 @@ namespace
             Use(t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
             VkBufferImageCopy region{};
             region.bufferOffset = span.offset;
-            region.imageSubresource = {t.aspect, 0, t.desc.kind == Rhi::TextureKind::Cube ? slice : 0, 1};
+            region.imageSubresource = {t.aspect, mip, t.desc.kind == Rhi::TextureKind::Cube ? slice : 0, 1};
             region.imageOffset = {0, 0, t.desc.kind == Rhi::TextureKind::Texture3D ? int32_t(slice) : 0};
-            region.imageExtent = {t.desc.width, t.desc.height, 1};
+            region.imageExtent = {width, height, 1};
             vkCmdCopyBufferToImage(m_frames[m_frame_slot].commands, span.buffer, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         }
 
@@ -1453,6 +1456,11 @@ namespace
             si.addressModeV = ToVk(desc.v);
             si.addressModeW = ToVk(desc.w);
             si.maxLod = VK_LOD_CLAMP_NONE;
+            si.mipLodBias = desc.mip_bias;
+            si.anisotropyEnable = desc.anisotropy > 1 && m_anisotropy ? VK_TRUE : VK_FALSE;
+            si.maxAnisotropy = float(desc.anisotropy);
+            if (desc.anisotropy > 1)
+                si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; // as D3D12_FILTER_ANISOTROPIC
             si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK; // D3D12's default border colour (0, 0, 0, 0)
             VkSampler sampler = VK_NULL_HANDLE;
             if (!Check(vkCreateSampler(m_device, &si, nullptr, &sampler), "vkCreateSampler"))
@@ -2636,6 +2644,8 @@ namespace
             enable.features.independentBlend = VK_TRUE;
             enable.features.depthClamp = supported.features.depthClamp;
             m_depth_clamp = supported.features.depthClamp == VK_TRUE;
+            enable.features.samplerAnisotropy = supported.features.samplerAnisotropy;
+            m_anisotropy = supported.features.samplerAnisotropy == VK_TRUE; // 16x: every GPU with the feature
             enable.pNext = &enable13;
             VkPhysicalDeviceAccelerationStructureFeaturesKHR enable_as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
             enable_as.accelerationStructure = VK_TRUE;
@@ -2971,7 +2981,7 @@ namespace
                     return false;
                 auto& t = static_cast<VulkanTexture&>(*m_black[k]);
                 for (uint32_t slice = 0; slice < t.layers; ++slice)
-                    UploadTexture(t, &black, 4, slice);
+                    UploadTexture(t, &black, 4, slice, 0);
                 Use(t, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL, kSampleStages, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
                 if (k == 0)
                 {
@@ -5099,7 +5109,7 @@ namespace
             vi.format = t.format;
             vi.components = {ToVk(swizzle.c[0]), ToVk(swizzle.c[1]), ToVk(swizzle.c[2]), ToVk(swizzle.c[3])};
             // A depth-stencil texture is sampled through its depth (as red).
-            vi.subresourceRange = {t.desc.depth_stencil ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : t.aspect, 0, 1, 0, t.layers};
+            vi.subresourceRange = {t.desc.depth_stencil ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : t.aspect, 0, t.desc.mips, 0, t.layers};
             VkImageView view = VK_NULL_HANDLE;
             if (!Check(vkCreateImageView(m_device, &vi, nullptr, &view), "vkCreateImageView (sampled)"))
                 return VK_NULL_HANDLE;
@@ -5278,7 +5288,7 @@ namespace
             b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             b.image = image;
-            b.subresourceRange = {aspect, 0, 1, 0, layers};
+            b.subresourceRange = {aspect, 0, VK_REMAINING_MIP_LEVELS, 0, layers};
             VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
             di.imageMemoryBarrierCount = 1;
             di.pImageMemoryBarriers = &b;
@@ -5630,6 +5640,7 @@ namespace
 
         bool m_points_logged = false, m_views_full_logged = false;
         bool m_depth_clamp = false; // VkPhysicalDeviceFeatures::depthClamp enabled (PipelineDesc::depth_clip)
+        bool m_anisotropy = false;
 
         // Ray tracing (milestone 4): acceleration structures, ray queries in compute and pixel
         // shaders, transform feedback for the scene capture, storage images without a format

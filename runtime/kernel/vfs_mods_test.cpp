@@ -4,12 +4,15 @@
 // data needed). The archive side (patches/mods_archive.cpp) asks Vfs::HasModFile and opens
 // game:\<path>, which is the case checked last. Exit code 0 on success.
 
+#include "game_archive.h"
 #include "vfs.h"
 
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <system_error>
+#include <vector>
 
 namespace
 {
@@ -35,7 +38,7 @@ namespace
 
 int main()
 {
-    const fs::path root = fs::temp_directory_path() / "condemned2_vfs_mods_test";
+    const fs::path root = fs::temp_directory_path() / "nfsmw_vfs_mods_test";
     std::error_code ec;
     fs::remove_all(root, ec);
     const fs::path disc = root / "disc", mods = root / "mods", save = root / "save";
@@ -72,6 +75,21 @@ int main()
     Expect(Vfs::Resolve("d:\\Save\\checkpoint.sav", host, &writable) && writable &&
                host.parent_path() == save,
            "saves are not redirected");
+
+    // game_archive.h: a made-up index and archive, one file 2 sectors in; the hash is of
+    // FX\COMPILED\CAR.FX.O (0xDFFCDA41), as the title's index has it.
+    {
+        fs::create_directories(disc / "NFS");
+        const unsigned char entry[24] = {0x41, 0xDA, 0xFC, 0xDF, 3, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0};
+        std::ofstream(disc / "NFS" / "ZDIR.BIN", std::ios::binary).write(reinterpret_cast<const char*>(entry), sizeof(entry));
+        std::ofstream(disc / "NFS" / "ZZDATA3.BIN", std::ios::binary) << std::string(4096, '.') << "hello" << "after";
+        std::vector<uint8_t> bytes;
+        Expect(GameArchive::Read("fx\\compiled\\car.fx.o", bytes) && std::string(bytes.begin(), bytes.end()) == "hello",
+               "a file of the title's archives");
+        Expect(!GameArchive::Read("fx\\compiled\\none.fx.o", bytes), "no such file in them");
+        Touch(mods / "fx" / "compiled" / "car.fx.o");
+        Expect(GameArchive::Read("fx\\compiled\\car.fx.o", bytes) && bytes.size() == 1, "the mods folder's replaces it");
+    }
 
     Vfs::SetModsDirectory({});
     Expect(Vfs::Resolve("game:\\autoexec.cfg", host) && Same(host, disc / "autoexec.cfg") &&

@@ -612,21 +612,10 @@ void CommandProcessor::EndFrame(uint64_t swap_index)
         m_scene_colour_base = 0;
         m_scene_colour_area = 0;
         m_scene_resolved = false;
-        m_title_depth_resolved = false;
-        m_scene_draws_in_tile = 0;
         m_tile_scene_drawn = false;
-        m_tile_overlay = false;
+        m_tile_depth_taken = false;
         m_picture_drawn = false;
         m_scene_draws_frame = 0;
-        // Pocketbike Racer's HUD inside its bands (RenderDraw), seen in every frame of a race;
-        // once, in a frame of Big Bumpin's start-up, it was not that.
-        m_overlay_frames = m_overlay_this_frame ? m_overlay_frames + 1 : 0;
-        m_overlay_this_frame = false;
-        if (m_overlay_frames == 30 && !m_overlay_in_tiles)
-        {
-            m_overlay_in_tiles = true; // UpdateUpscaler: no render-size modes for this title
-            LOG_GPU(INFO, "Scene tiles: 30 frames running cleared depth in a tile after its scene; what follows in each tile is taken for the HUD");
-        }
         m_band_clear.pending = false; // not carried into the next frame
         m_scene_camera = -1;
         m_scaled_drawn = false;

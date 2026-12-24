@@ -3,13 +3,10 @@
 #include "game_archive.h"
 #include "log.h"
 #include "rhi.h"
-#include "vfs.h"
 #include "xenos_shader.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -18,56 +15,59 @@
 
 namespace
 {
-    constexpr uint32_t kPixelFlags = 0x102A1100, kVertexFlags = 0x102A1101;
+    constexpr uint32_t kPixelFlags = 0x102A0E00, kVertexFlags = 0x102A0E01;
     constexpr uint32_t kMaxInterpolators = 16;
+
+    // The title's effects, loaded from "fx\\compiled\\%s.o" (the format string at 0x820904E8) with the
+    // names in its table at 0x828FBCD8 (18 entries of 204 bytes, the name at +196) by sub_8244B6C0.
+    constexpr const char* kEffects[] = {
+        "standard.fx", "trees.fx", "particles.fx", "world.fx", "worldreflect.fx", "worldbone.fx", "worldnormalmap.fx", "car.fx",
+        "carnormalmap.fx", "debugPoly.fx", "hdr.fx", "visualtreatment.fx", "shadowscreenfilter.fx", "shadowvolume.fx", "grass.fx",
+        "glassreflectshader.fx", "sky.fx", "waterseashader.fx",
+    };
+
+    // A pixel shader as the command processor asks for it (GetCompiledShader).
+    struct PixelUse
+    {
+        uint32_t interpolators = 1;  // the most any of its containers declares
+        uint32_t position = 0xFF;    // register of the pixel position, 0xFF: not used
+    };
 
     uint32_t Be32(const uint8_t* p)
     {
         return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
     }
 
-    bool EndsWithNoCase(const std::string& s, const char* suffix)
-    {
-        const size_t n = strlen(suffix);
-        return s.size() >= n && _stricmp(s.c_str() + s.size() - n, suffix) == 0;
-    }
-
-    // The pixel shaders of one shader library, by microcode (duplicates are kept once), with
-    // the largest interpolator count any of its containers declares, and its vertex shaders. Condemned 2's library
-    // (shaderlibraries\yeti.shaderlib, 1,162 containers) uses the D3D library's own layout
-    // (XenosRecomp shader.h ShaderContainer / Shader): flags 0x102A1100 (pixel) or 0x102A1101
-    // (vertex), the virtual size (+4), the physical size (+8), and at +0x18 the offset of the
-    // shader description; its +0 is the microcode's offset in the physical part (which follows
-    // the virtual part), +4 its size in bytes, and +0x14 the interpolator info
-    // ((value >> 5) & 0x1F interpolators).
-    void FindShaders(const std::vector<uint8_t>& lib, std::map<std::vector<uint32_t>, uint32_t>& pixel,
+    // The shaders of one compiled effect, by microcode (duplicates are kept once). Its containers are
+    // the older layout (XenosRecomp legacy_container.cpp): the flags, the size of the header part (+4),
+    // of the microcode that follows it (+8), and at +0x14 the offset of the shader description: its +0
+    // is SQ_PROGRAM_CNTL (bit 18: the pixel position is an input), +4 SQ_CONTEXT_MISC (bits 8-15: its
+    // register), +0x10 the interpolator info ((value >> 5) & 0x1F interpolators).
+    void FindShaders(const std::vector<uint8_t>& effect, std::map<std::vector<uint32_t>, PixelUse>& pixel,
                      std::set<std::vector<uint32_t>>& vertex)
     {
-        for (size_t a = 0; a + 0x24 <= lib.size(); a += 4)
+        for (size_t a = 0; a + 0x18 <= effect.size(); a += 4)
         {
-            const uint8_t* p = lib.data() + a;
+            const uint8_t* p = effect.data() + a;
             const uint32_t flags = Be32(p);
             if (flags != kPixelFlags && flags != kVertexFlags)
                 continue;
-            const uint32_t virtual_size = Be32(p + 4), physical_size = Be32(p + 8), desc = Be32(p + 0x18);
-            if (desc < 0x24 || desc + 0x18 > virtual_size || virtual_size > 0x100000 || physical_size > 0x100000 ||
-                a + virtual_size + physical_size > lib.size())
+            const uint32_t header = Be32(p + 4), size = Be32(p + 8), desc = Be32(p + 0x14);
+            if (header > 0x100000 || size > 0x100000 || desc < 0x18 || desc + 0x18 > header || size == 0 || (size % 12) != 0 ||
+                a + header + size > effect.size())
                 continue;
-            const uint32_t offset = Be32(p + desc), size = Be32(p + desc + 4);
-            if (size == 0 || (size % 12) != 0 || offset + size > physical_size)
-                continue;
-            const uint8_t* code = p + virtual_size + offset;
             std::vector<uint32_t> microcode(size / 4);
             for (size_t i = 0; i < microcode.size(); i++)
-                microcode[i] = Be32(code + i * 4);
+                microcode[i] = Be32(p + header + i * 4);
             if (flags == kVertexFlags)
             {
                 vertex.insert(std::move(microcode));
                 continue;
             }
-            const uint32_t declared = (Be32(p + desc + 0x14) >> 5) & 0x1F;
-            uint32_t& count = pixel[std::move(microcode)];
-            count = std::max({count, declared, 1u});
+            PixelUse& use = pixel[std::move(microcode)];
+            use.interpolators = std::max(use.interpolators, (Be32(p + desc + 0x10) >> 5) & 0x1F);
+            if ((Be32(p + desc) & (1u << 18)) != 0)
+                use.position = (Be32(p + desc + 4) >> 8) & 0xFF;
         }
     }
 }
@@ -97,46 +97,18 @@ void ShaderPrebuild::Run(Rhi::Device& device)
 {
     const auto start = std::chrono::steady_clock::now();
 
-    // The shader libraries: every *.shaderlib in the .Arch02 archives in the game directory (a
-    // loose file at the same path in the mods folder replaces it, as for the title).
-    std::map<std::vector<uint32_t>, uint32_t> shaders;
+    std::map<std::vector<uint32_t>, PixelUse> shaders;
     std::set<std::vector<uint32_t>> vertex_shaders;
-    uint32_t libraries = 0;
-    std::filesystem::path game_dir;
-    if (!Vfs::Resolve("d:\\", game_dir))
-        return;
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(game_dir, ec), end; !ec && it != end; it.increment(ec))
-    {
-        if (!EndsWithNoCase(it->path().filename().string(), ".arch02"))
-            continue;
-        std::filesystem::path archive;
-        if (!Vfs::Resolve("d:\\" + it->path().filename().string(), archive))
-            continue;
-        std::vector<GameArchive::Entry> entries;
-        if (!GameArchive::List(archive, entries))
-            continue;
-        for (const GameArchive::Entry& e : entries)
+    uint32_t effects = 0;
+    for (const char* name : kEffects)
+        if (std::vector<uint8_t> bytes; GameArchive::Read("fx\\compiled\\" + std::string(name) + ".o", bytes))
         {
-            if (!EndsWithNoCase(e.path, ".shaderlib"))
-                continue;
-            std::vector<uint8_t> bytes;
-            std::filesystem::path loose;
-            std::error_code fe;
-            if (Vfs::Resolve("d:\\" + e.path, loose) && std::filesystem::is_regular_file(loose, fe))
-            {
-                std::ifstream in(loose, std::ios::binary);
-                bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-            }
-            else if (!GameArchive::Read(archive, e, bytes))
-                continue;
             FindShaders(bytes, shaders, vertex_shaders);
-            libraries++;
+            effects++;
         }
-    }
     if (shaders.empty())
     {
-        LOG_GPU(WARN, "Shader prebuild: no shader library found in %s; shaders are compiled when first drawn", game_dir.string().c_str());
+        LOG_GPU(WARN, "Shader prebuild: the title's effects (fx\\compiled) were not found; shaders are compiled when first drawn");
         return;
     }
 
@@ -145,15 +117,16 @@ void ShaderPrebuild::Run(Rhi::Device& device)
     {
         const std::vector<uint32_t>* microcode;
         uint32_t interpolators; // 0: a vertex shader
+        uint32_t position;
     };
     std::vector<Job> jobs;
-    for (const auto& [microcode, declared] : shaders)
-        for (uint32_t n = 1; n <= std::min(declared, kMaxInterpolators); n++)
-            jobs.push_back({&microcode, n});
+    for (const auto& [microcode, use] : shaders)
+        for (uint32_t n = 1; n <= std::min(use.interpolators, kMaxInterpolators); n++)
+            jobs.push_back({&microcode, n, use.position});
     // Vertex shaders: one variant each, as the command processor builds them (no interpolator
     // count, no position register).
     for (const auto& microcode : vertex_shaders)
-        jobs.push_back({&microcode, 0});
+        jobs.push_back({&microcode, 0, 0xFF});
     std::atomic<size_t> next{0};
     std::atomic<uint32_t> compiled{0}, failed{0};
     std::atomic<size_t> done{0};
@@ -181,7 +154,7 @@ void ShaderPrebuild::Run(Rhi::Device& device)
             XenosShader::Translation translation;
             std::string error;
             const bool translated = XenosShader::Translate(job.microcode->data(), uint32_t(job.microcode->size()), job.interpolators != 0,
-                                                           job.interpolators, 0xFF, translation, error);
+                                                           job.interpolators, job.position, translation, error);
             if (translated && device.PrecompileShader(translation.hlsl, job.interpolators != 0, error))
                 compiled++;
             else if (!translated || !error.empty())
@@ -205,8 +178,8 @@ void ShaderPrebuild::Run(Rhi::Device& device)
     if (m_stop)
         return;
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    LOG_GPU(INFO, "Shader prebuild: %zu pixel and %zu vertex shaders from %u shader librar%s, %zu variants: %u compiled now, %zu already cached, "
+    LOG_GPU(INFO, "Shader prebuild: %zu pixel and %zu vertex shaders from %u effects, %zu variants: %u compiled now, %zu already cached, "
                   "%u failed; %.0f ms on %u threads",
-            shaders.size(), vertex_shaders.size(), libraries, libraries == 1 ? "y" : "ies", jobs.size(), compiled.load(),
+            shaders.size(), vertex_shaders.size(), effects, jobs.size(), compiled.load(),
             jobs.size() - compiled.load() - failed.load(), failed.load(), ms, workers);
 }
