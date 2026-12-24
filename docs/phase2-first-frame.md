@@ -72,6 +72,14 @@ steps left over; driving is unchanged. Checked on the career opening (RTX 5090, 
   scene's slow motion follows a curve in its own data, so this may be how the scene was made. It was not compared with a
   console.
 
+**Hitches at camera cuts** (`CreatePooledBuffer`, D3D12): each cached guest vertex or index buffer was a committed
+resource, 0.16 ms to make and 0.08 ms to release. A cut makes up to about 2,200 and the cleanup every 60 frames drops up to
+2,500, so frames of 50 to 400 ms followed. They are now placed in shared 32 MB heaps and reused. Vulkan already
+sub-allocates (VMA). Same route, RTX 5090, frames over 50 ms during the cutscene: about 45 before, 2 after (52 and 57 ms in the
+log; the game's own longest frame 73 ms), and no steps to catch up. The log's "Long frame" lines show what such a frame did.
+The pool passed 512 MB in the cutscene and is not trimmed. With `--gpu-validation` the cutscene gave only the ID 989
+messages already seen at start-up.
+
 **Sound output:** new log lines every 10 s count output gaps and late decoding. A race with several wall hits and the
 cutscene had no gaps; the first wall hit was heard within about 0.05 s of its picture.
 

@@ -676,6 +676,17 @@ void CommandProcessor::EndFrame(uint64_t swap_index)
                 w.pipelines, w.pipeline_ms, w.compute, w.compute_ms, t.shaders, t.translate_ms + t.compile_ms + t.wait_ms, t.pipelines,
                 t.pipeline_ms, t.compute, t.compute_ms);
     }
+    // Frames of over 50 ms, with what this thread did in them (first 200 logged).
+    const auto swap_time = std::chrono::steady_clock::now();
+    const double frame_ms = std::chrono::duration<double, std::milli>(swap_time - m_last_swap_time).count();
+    if (m_last_swap_time != std::chrono::steady_clock::time_point{} && frame_ms > 50 && m_long_logged < 200)
+    {
+        m_long_logged++;
+        LOG_GPU(INFO, "Long frame %llu: %.0f ms, %u draws; %u textures (%.1f MB) %.1f ms, %u buffers made %.1f ms, shaders and pipelines %.1f ms",
+                static_cast<unsigned long long>(m_frames), frame_ms, m_frame.draws, m_frame.texture_uploads, w.texture_mb,
+                w.texture_ms, w.buffers, w.buffer_ms, work_ms);
+    }
+    m_last_swap_time = swap_time;
     m_work_frame = {};
     m_frame = {};
     m_draw_in_frame = 0;

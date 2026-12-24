@@ -661,6 +661,9 @@ namespace Rhi
         virtual uint32_t TextureIndex(Texture& texture, const Swizzle& swizzle) = 0;
         virtual uint32_t SamplerIndex(const SamplerDesc& desc) = 0;
         virtual std::unique_ptr<Buffer> CreateBuffer(uint32_t size, const char* name) = 0;
+        // A buffer from shared memory, for ones made and dropped by the thousand (the guest buffer
+        // cache). Its first contents are undefined: write what is read.
+        virtual std::unique_ptr<Buffer> CreatePooledBuffer(uint32_t size, const char* name) { return CreateBuffer(size, name); }
         // Replace size bytes at offset (copied through the frame's upload memory, ordered with
         // the draws recorded around it).
         virtual void UploadBuffer(Buffer& buffer, uint32_t offset, const void* data, uint32_t size) = 0;

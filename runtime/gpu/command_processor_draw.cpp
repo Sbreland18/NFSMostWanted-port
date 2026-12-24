@@ -368,7 +368,10 @@ bool CommandProcessor::RefreshGuestChunks(GuestBuffer& e, uint32_t buffer_size, 
 {
     if (e.buffer == nullptr || e.buffer->Size() != buffer_size)
     {
-        e.buffer = m_device->CreateBuffer(buffer_size, name);
+        const auto t0 = std::chrono::steady_clock::now();
+        e.buffer = m_device->CreatePooledBuffer(buffer_size, name);
+        m_work_frame.buffer_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        m_work_frame.buffers++;
         e.chunks.assign(chunks, {});
         if (e.buffer == nullptr)
             return false;
@@ -2019,6 +2022,13 @@ uint32_t CommandProcessor::BindTexture(uint32_t n, uint32_t& sampler, uint32_t& 
         gt.hash = hash;
         gt.uploaded = true;
         m_frame.texture_uploads++;
+        struct Timed // the load's time, however it ends (the "Long frame" log line)
+        {
+            ShaderWork& work;
+            std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+            ~Timed() { work.texture_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+        } timed{m_work_frame};
+        m_work_frame.texture_mb += double(bytes) / 1048576;
         const uint32_t x_or = EndianXor(endian);
         std::vector<uint8_t> texels(size_t(blocks_w) * blocks_h * bpp);
         for (uint32_t z = 0; z < slices; z++)
